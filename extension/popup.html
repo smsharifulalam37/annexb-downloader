@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Download Manager</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header>
+      <img src="icons/32.png" alt="" width="20" height="20" />
+      <h1>Download Manager</h1>
+    </header>
+
+    <div class="status" role="status" aria-live="polite">
+      <span class="dot" id="dot" aria-hidden="true"></span>
+      <span id="status-text">Checking the app…</span>
+    </div>
+    <p class="hint" id="status-hint" hidden></p>
+
+    <label class="row">
+      <span>
+        <strong>Catch downloads</strong>
+        <small>Send files you download to the app</small>
+      </span>
+      <input type="checkbox" role="switch" id="enabled" />
+    </label>
+
+    <label class="row" id="site-row" hidden>
+      <span>
+        <strong>Off for <span id="site"></span></strong>
+        <small>Let this site's downloads stay in the browser</small>
+      </span>
+      <input type="checkbox" role="switch" id="site-off" />
+    </label>
+
+    <p class="foot">Right-click a link and choose <em>Download with Download Manager</em>, or select text with several links and choose <em>Download all links in the selection</em>.</p>
+    <script src="popup.js" type="module"></script>
+  </body>
+</html>

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The main window. All file and network access goes through our own commands, not plugin APIs.",
-  "windows": ["main"],
-  "permissions": ["core:default"]
+  "description": "App windows. All file and network access goes through our own commands, not plugin APIs. Catch windows may close themselves.",
+  "windows": ["main", "catch-*"],
+  "permissions": ["core:default", "core:window:allow-close"]
 }

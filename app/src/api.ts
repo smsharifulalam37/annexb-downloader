@@ -2,7 +2,7 @@
 // Inside the Tauri app it calls Rust commands. In a plain browser (`npm run dev`, for
 // working on screens) it falls back to an in-memory fake with simulated downloads.
 
-import type { AddRequest, Category, Download, EngineEvent, ProbeResult, Segment } from "./types";
+import type { AddRequest, CatchView, Category, Download, EngineEvent, ProbeResult, Segment } from "./types";
 
 export interface Api {
   probe(url: string): Promise<ProbeResult>;
@@ -18,6 +18,15 @@ export interface Api {
   openFile(id: number): Promise<void>;
   openFolder(id: number): Promise<void>;
   onEvent(cb: (e: EngineEvent) => void): Promise<() => void>;
+  /** Commands from the tray menu, e.g. "add-url". */
+  onUiCommand(cb: (cmd: string) => void): Promise<() => void>;
+  /** "main", or "catch-<id>" for a catch window. */
+  windowLabel(): string;
+  closeWindow(): Promise<void>;
+  getCatch(cid: number): Promise<CatchView>;
+  probeCatch(cid: number): Promise<ProbeResult>;
+  acceptCatch(cid: number, fileName: string | undefined, categoryId: number | undefined, start: boolean): Promise<Download>;
+  cancelCatch(cid: number): Promise<void>;
   readonly isFake: boolean;
 }
 
@@ -26,6 +35,8 @@ const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window
 async function tauriApi(): Promise<Api> {
   const { invoke } = await import("@tauri-apps/api/core");
   const { listen } = await import("@tauri-apps/api/event");
+  const { getCurrentWindow } = await import("@tauri-apps/api/window");
+  const win = getCurrentWindow();
   return {
     isFake: false,
     probe: (url) => invoke("probe_url", { url }),
@@ -41,6 +52,13 @@ async function tauriApi(): Promise<Api> {
     openFile: (id) => invoke("open_file", { id }),
     openFolder: (id) => invoke("open_folder", { id }),
     onEvent: async (cb) => listen<EngineEvent>("dm-event", (e) => cb(e.payload)),
+    onUiCommand: async (cb) => listen<string>("ui-command", (e) => cb(e.payload)),
+    windowLabel: () => win.label,
+    closeWindow: () => win.close(),
+    getCatch: (cid) => invoke("get_catch", { cid }),
+    probeCatch: (cid) => invoke("probe_catch", { cid }),
+    acceptCatch: (cid, fileName, categoryId, start) => invoke("accept_catch", { cid, fileName, categoryId, start }),
+    cancelCatch: (cid) => invoke("cancel_catch", { cid }),
   };
 }
 
@@ -154,6 +172,14 @@ function fakeApi(): Api {
     async openFile() {},
     async openFolder() {},
     async onEvent(cb) { listeners.add(cb); return () => listeners.delete(cb); },
+    async onUiCommand() { return () => {}; },
+    // Preview a catch window in the browser with ?window=catch-1
+    windowLabel: () => new URLSearchParams(location.search).get("window") ?? "main",
+    async closeWindow() { document.body.innerHTML = "<p style=\"padding:24px\">(window closed)</p>"; },
+    async getCatch() { return { url: "https://cdn.example.com/releases/tool-setup-x64.exe?sig=abc", fileName: "tool-setup-x64.exe", size: 84 * MB, mime: "application/octet-stream", tabUrl: "https://example.com/download" }; },
+    async probeCatch() { await delay(400); return { finalUrl: "https://cdn.example.com/releases/tool-setup-x64.exe", fileName: "tool-setup-x64.exe", size: 84 * MB, resumable: true, mime: null, etag: null, lastModified: null }; },
+    async acceptCatch(_cid, fileName, categoryId, start) { return this.add({ url: "https://cdn.example.com/releases/" + (fileName ?? "tool.exe"), fileName, categoryId, start }); },
+    async cancelCatch() {},
   };
 }
 

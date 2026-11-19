@@ -16,11 +16,13 @@ pub struct ServerOpts {
     pub rate_per_conn: Option<u64>,
     pub etag: String,
     pub file_name: String,
+    /// Print one line per request (method, path, Range, Cookie) to stdout.
+    pub log: bool,
 }
 
 impl Default for ServerOpts {
     fn default() -> Self {
-        ServerOpts { ranges: true, rate_per_conn: None, etag: "\"v1\"".into(), file_name: "test.bin".into() }
+        ServerOpts { ranges: true, rate_per_conn: None, etag: "\"v1\"".into(), file_name: "test.bin".into(), log: false }
     }
 }
 
@@ -28,6 +30,8 @@ impl Default for ServerOpts {
 pub struct Stats {
     pub requests: AtomicUsize,
     pub range_requests: AtomicUsize,
+    /// Drop this many upcoming connections without answering (simulates a network cut).
+    pub fail_next: AtomicUsize,
 }
 
 /// Serve `file` on `listener` until the task is dropped.
@@ -66,13 +70,37 @@ async fn handle(mut sock: TcpStream, file: &PathBuf, opts: &ServerOpts, stats: &
     let mut parts = request_line.split_whitespace();
     let method = parts.next().unwrap_or("").to_string();
     let path = parts.next().unwrap_or("/").to_string();
-    let range = lines
+    let headers: Vec<(String, String)> = lines
         .take_while(|l| !l.is_empty())
         .filter_map(|l| l.split_once(':'))
-        .find(|(k, _)| k.trim().eq_ignore_ascii_case("range"))
-        .map(|(_, v)| v.trim().to_string());
+        .map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_string()))
+        .collect();
+    let header = |name: &str| headers.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone());
+    let range = header("range");
+    if opts.log {
+        println!("{method} {path} range={} cookie={} referer={}", range.as_deref().unwrap_or("-"), header("cookie").as_deref().unwrap_or("-"), header("referer").as_deref().unwrap_or("-"));
+    }
     stats.requests.fetch_add(1, Ordering::Relaxed);
+    if stats.fail_next.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1)).is_ok() {
+        return Ok(()); // hang up without a response
+    }
 
+    if path == "/page.html" {
+        // A page linking to the file, for browser tests.
+        let body = format!(
+            "<!doctype html><title>test page</title><p style=\"font:16px sans-serif;padding:40px\"><a id=\"dl\" href=\"/files/{0}\">Download {0}</a></p>",
+            opts.file_name
+        );
+        let head = format!("HTTP/1.1 200 OK
+Content-Type: text/html; charset=utf-8
+Content-Length: {}
+Connection: close
+
+", body.len());
+        sock.write_all(head.as_bytes()).await?;
+        sock.write_all(body.as_bytes()).await?;
+        return Ok(());
+    }
     if path.starts_with("/missing") {
         sock.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await?;
         return Ok(());

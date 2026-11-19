@@ -1,4 +1,4 @@
-//! dm-testserver <file> [--port 8787] [--no-ranges] [--rate-kbps N] [--make-mb N]
+//! dm-testserver <file> [--port 8787] [--no-ranges] [--rate-kbps N] [--make-mb N] [--log]
 //! With --make-mb, first writes N MiB of pseudo-random data to <file> if it does not exist.
 //! Serves one file at http://127.0.0.1:<port>/<anything> for manual and scripted tests.
 
@@ -19,6 +19,7 @@ async fn main() {
         match a.as_str() {
             "--port" => port = it.next().and_then(|v| v.parse().ok()).expect("--port N"),
             "--no-ranges" => opts.ranges = false,
+            "--log" => opts.log = true,
             "--make-mb" => {
                 let mb: u64 = it.next().and_then(|v| v.parse().ok()).expect("--make-mb N");
                 if !std::path::Path::new(&file).exists() { make(&file, mb * 1024 * 1024); }

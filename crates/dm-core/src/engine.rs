@@ -43,6 +43,8 @@ pub struct EngineConfig {
     pub progress_every: Duration,
     /// Failed attempts in a row before a connection gives up.
     pub max_retries: u32,
+    /// Waits between whole-download retries after a network error. Empty = never retry.
+    pub retry_delays: Vec<Duration>,
     pub user_agent: String,
 }
 
@@ -54,6 +56,7 @@ impl Default for EngineConfig {
             flush_every: Duration::from_secs(2),
             progress_every: Duration::from_millis(250),
             max_retries: 5,
+            retry_delays: vec![Duration::from_secs(5), Duration::from_secs(15), Duration::from_secs(30)],
             user_agent: concat!("dm/", env!("CARGO_PKG_VERSION")).into(),
         }
     }
@@ -311,7 +314,26 @@ impl Engine {
 }
 
 async fn run_task(inner: Arc<Inner>, id: i64, generation: u64, cancel: CancellationToken) {
-    let result = run(&inner, id, &cancel).await;
+    let delays = lock(&inner.cfg).retry_delays.clone();
+    let mut attempt = 0usize;
+    let result = loop {
+        let r = run(&inner, id, &cancel).await;
+        match &r {
+            Err(e) if e.is_transient() && attempt < delays.len() && !cancel.is_cancelled() => {
+                let wait = delays[attempt];
+                attempt += 1;
+                let msg = format!("{e}. Trying again in {} s ({attempt} of {})", wait.as_secs().max(1), delays.len());
+                tracing::info!(id, %msg, "retrying");
+                let _ = inner.db.set_status(id, Status::Connecting, Some(&msg));
+                let _ = inner.events.send(Event::State { id, status: Status::Connecting, error: Some(msg) });
+                tokio::select! {
+                    _ = tokio::time::sleep(wait) => continue,
+                    _ = cancel.cancelled() => break Ok(Outcome::Paused),
+                }
+            }
+            _ => break r,
+        }
+    };
     let (status, error) = match &result {
         Ok(Outcome::Done(path)) => {
             let _ = inner.events.send(Event::Done { id, path: path.to_string_lossy().into_owned() });
@@ -571,7 +593,7 @@ async fn segmented(job: &Job, size: u64, cancel: &CancellationToken) -> Result<T
     if cancel.is_cancelled() {
         return Ok(Transfer::Paused);
     }
-    Err(Error::Other(st.last_error.clone().unwrap_or_else(|| "all connections failed".into())))
+    Err(Error::Transient(st.last_error.clone().unwrap_or_else(|| "all connections failed".into())))
 }
 
 /// Save progress. Snapshot first, then flush the file, then write the snapshot, so the
@@ -726,7 +748,7 @@ impl Worker {
                         self.release(seg_id);
                         return Ok(());
                     }
-                    return Err(Error::Other("the server closed the connection early".into()));
+                    return Err(Error::Transient("the server closed the connection early".into()));
                 }
                 Some(Err(e)) => return Err(e.into()),
                 Some(Ok(chunk)) => {
@@ -813,7 +835,7 @@ async fn single(job: &Job, size: Option<u64>, cancel: &CancellationToken) -> Res
     out.get_ref().sync_all()?;
     if let Some(s) = size {
         if downloaded != s {
-            return Err(Error::Other(format!("the server sent {downloaded} of {s} bytes")));
+            return Err(Error::Transient(format!("the server sent {downloaded} of {s} bytes")));
         }
     }
     job.emit(Event::Progress { id: job.id, downloaded, size: Some(downloaded), speed_bps: 0, eta_s: Some(0), connections: 0, segments: vec![] });

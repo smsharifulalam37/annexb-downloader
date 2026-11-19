@@ -170,3 +170,67 @@ async fn missing_file_is_an_error_not_a_crash() {
     assert!(err.to_string().contains("404"), "{err}");
     assert!(engine.add(AddRequest { url: "not a url".into(), ..Default::default() }).await.is_err());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn network_cut_is_retried_until_it_works() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = make_file(tmp.path(), 2 * MB);
+    let (url, stats) = start_server(src.clone(), ServerOpts::default()).await;
+    let out = tmp.path().join("out");
+    let mut c = cfg(4);
+    c.max_retries = 0; // connections give up at once, so the download-level retry must do the work
+    c.retry_delays = vec![Duration::from_millis(50); 4];
+    let engine = Engine::open(&tmp.path().join("dm.db"), out.clone(), c).unwrap();
+
+    let d = engine.add(AddRequest { url, start: false, ..Default::default() }).await.unwrap();
+    stats.fail_next.store(3, Ordering::Relaxed); // the next 3 connections are cut
+    engine.start(d.id).unwrap();
+    engine.wait(d.id).await;
+    let d = engine.download(d.id).unwrap();
+    assert_eq!(d.status, Status::Done, "error: {:?}", d.error_text);
+    assert_eq!(sha(&out.join("test.bin")), sha(&src));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn not_found_is_not_retried() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = make_file(tmp.path(), 1000);
+    let (url, stats) = start_server(src, ServerOpts::default()).await;
+    let mut c = cfg(2);
+    c.retry_delays = vec![Duration::from_millis(50); 4];
+    let engine = Engine::open(&tmp.path().join("dm.db"), tmp.path().join("out"), c).unwrap();
+    let d = engine.add(AddRequest { url: url.clone(), start: false, ..Default::default() }).await.unwrap();
+    // point the saved download at a missing file
+    let before = stats.requests.load(Ordering::Relaxed);
+    engine.db().set_status(d.id, Status::Queued, None).unwrap();
+    set_url(&tmp.path().join("dm.db"), d.id, &url.replace("/files/", "/missing/"));
+    engine.start(d.id).unwrap();
+    engine.wait(d.id).await;
+    let d = engine.download(d.id).unwrap();
+    assert_eq!(d.status, Status::Error);
+    assert!(d.error_text.unwrap_or_default().contains("404"));
+    assert_eq!(stats.requests.load(Ordering::Relaxed) - before, 1, "a 404 is tried once");
+}
+
+/// Change a download's URL behind the engine's back (simulates a link that went dead).
+fn set_url(db: &Path, id: i64, url: &str) {
+    let d = dm_core::db::Db::open(db).unwrap();
+    d.set_url_for_test(id, url).unwrap();
+}
+
+/// Real HTTPS through Windows TLS. Needs the internet, so it only runs when asked:
+///   cargo test -p dm-core --test engine -- --ignored https
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore]
+async fn https_download_from_the_internet() {
+    let tmp = tempfile::tempdir().unwrap();
+    let engine = Engine::open(&tmp.path().join("dm.db"), tmp.path().join("out"), cfg(4)).unwrap();
+    let url = "https://www.rust-lang.org/logos/rust-logo-512x512.png".to_string();
+    let d = engine.add(AddRequest { url, start: true, ..Default::default() }).await.unwrap();
+    engine.wait(d.id).await;
+    let d = engine.download(d.id).unwrap();
+    assert_eq!(d.status, Status::Done, "error: {:?}", d.error_text);
+    let bytes = std::fs::read(tmp.path().join("out").join("Images").join(&d.file_name)).unwrap();
+    assert_eq!(&bytes[1..4], b"PNG");
+    assert_eq!(bytes.len() as u64, d.size_bytes.unwrap());
+}

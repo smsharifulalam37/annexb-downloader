@@ -14,8 +14,24 @@ pub enum Error {
     NotFound(i64),
     #[error("the server stopped supporting resume for this file")]
     NotResumable,
+    /// A network problem worth retrying (connection dropped, all connections failed).
+    #[error("{0}")]
+    Transient(String),
     #[error("{0}")]
     Other(String),
+}
+
+impl Error {
+    /// Retrying later might work: network trouble or a busy server. Disk errors, 404s and
+    /// bad links are not retried.
+    pub fn is_transient(&self) -> bool {
+        match self {
+            Error::Http(e) => !e.is_builder() && !e.is_redirect(),
+            Error::Status(s) => *s >= 500 || *s == 408 || *s == 429,
+            Error::Transient(_) => true,
+            _ => false,
+        }
+    }
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

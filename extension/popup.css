@@ -1,0 +1,33 @@
+/* Same tokens as the app (replica/design). */
+:root {
+  --bg: #ffffff; --surface: #f3f3f3; --border: #e0e0e0; --border-input: #858585;
+  --text: #1b1b1b; --text-muted: #5f5f5f; --accent: #3e5266; --on-accent: #ffffff;
+  --success: #11692f; --warning: #8a5a00; --danger: #b42318; --focus: #3e5266;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1e1e1e; --surface: #252525; --border: #3b3b3b; --border-input: #8c8c8c;
+    --text: #f0f0f0; --text-muted: #b0b0b0; --accent: #a7b6c6; --on-accent: #141414;
+    --success: #6ccf8f; --warning: #f0c060; --danger: #ff8f85; --focus: #a7b6c6;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  width: 320px; margin: 0; padding: 16px; background: var(--bg); color: var(--text);
+  font: 400 14px/20px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+header { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+h1 { font-size: 16px; line-height: 22px; font-weight: 600; margin: 0; }
+.status { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 6px; background: var(--surface); }
+.dot { width: 8px; height: 8px; border-radius: 999px; background: var(--text-muted); flex-shrink: 0; }
+.dot.ok { background: var(--success); } .dot.warn { background: var(--warning); } .dot.bad { background: var(--danger); }
+.hint { margin: 8px 0 0; font-size: 12px; line-height: 16px; color: var(--text-muted); }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--border); cursor: pointer; }
+.row:first-of-type { margin-top: 8px; }
+.row strong { display: block; font-weight: 600; }
+.row small { display: block; font-size: 12px; line-height: 16px; color: var(--text-muted); }
+input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent); flex-shrink: 0; }
+input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.foot { margin: 12px 0 0; font-size: 12px; line-height: 16px; color: var(--text-muted); }

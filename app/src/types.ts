@@ -95,3 +95,12 @@ export interface Live {
   connections: number;
   segments: SegmentProgress[];
 }
+
+/** A download the browser handed over, as a catch window sees it (no cookies). */
+export interface CatchView {
+  url: string;
+  fileName: string | null;
+  size: number | null;
+  mime: string | null;
+  tabUrl: string | null;
+}

@@ -33,6 +33,12 @@ export function MainWindow() {
   const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => { api?.defaultDir().then(setDefaultDir); }, [api]);
+  // "Add URL…" from the tray menu
+  useEffect(() => {
+    let off: (() => void) | undefined;
+    api?.onUiCommand((cmd) => cmd === "add-url" && setAdding(true)).then((f) => (off = f));
+    return () => off?.();
+  }, [api]);
 
   const catName = useCallback((id: number | null) => categories.find((c) => c.id === id)?.name, [categories]);
 

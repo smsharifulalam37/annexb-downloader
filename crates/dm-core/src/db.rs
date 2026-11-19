@@ -457,3 +457,12 @@ mod tests {
         assert_eq!(db.download(id).unwrap().status, Status::Queued);
     }
 }
+
+impl Db {
+    /// Tests only: change a download's URL.
+    #[doc(hidden)]
+    pub fn set_url_for_test(&self, id: i64, url: &str) -> Result<()> {
+        self.lock().execute("UPDATE downloads SET url = ?2 WHERE id = ?1", params![id, url])?;
+        Ok(())
+    }
+}
