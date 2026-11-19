@@ -467,3 +467,12 @@ impl Db {
         Ok(())
     }
 }
+
+impl Db {
+    /// Tests only: run raw SQL (e.g. to fake a changed ETag).
+    #[doc(hidden)]
+    pub fn exec_for_test(&self, sql: &str) -> Result<()> {
+        self.lock().execute_batch(sql)?;
+        Ok(())
+    }
+}

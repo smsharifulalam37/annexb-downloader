@@ -20,11 +20,13 @@ pub struct ServerOpts {
     pub log: bool,
     /// Answer 401 unless the Authorization header is exactly this, e.g. "Basic dTpw".
     pub require_auth: Option<String>,
+    /// Send this Content-Disposition value instead of `attachment; filename="<file_name>"`.
+    pub content_disposition: Option<String>,
 }
 
 impl Default for ServerOpts {
     fn default() -> Self {
-        ServerOpts { ranges: true, rate_per_conn: None, etag: "\"v1\"".into(), file_name: "test.bin".into(), log: false, require_auth: None }
+        ServerOpts { ranges: true, rate_per_conn: None, etag: "\"v1\"".into(), file_name: "test.bin".into(), log: false, require_auth: None, content_disposition: None }
     }
 }
 
@@ -36,6 +38,8 @@ pub struct Stats {
     pub fail_next: AtomicUsize,
     /// Requests in proxy form (`GET http://host/path`), i.e. sent through a proxy.
     pub proxied: AtomicUsize,
+    /// Every Range header received, in order ("-" for none).
+    pub ranges: std::sync::Mutex<Vec<String>>,
 }
 
 /// Serve `file` on `listener` until the task is dropped.
@@ -54,6 +58,9 @@ fn parse_range(v: &str, size: u64) -> Option<(u64, u64)> {
     let r = v.trim().strip_prefix("bytes=")?;
     let (a, b) = r.split_once('-')?;
     let start: u64 = a.trim().parse().ok()?;
+    if size == 0 {
+        return None; // nothing to range over
+    }
     let end: u64 = if b.trim().is_empty() { size - 1 } else { b.trim().parse::<u64>().ok()?.min(size - 1) };
     (start <= end && start < size).then_some((start, end))
 }
@@ -89,6 +96,17 @@ async fn handle(mut sock: TcpStream, file: &PathBuf, opts: &ServerOpts, stats: &
         return Ok(()); // hang up without a response
     }
 
+    stats.ranges.lock().unwrap().push(range.clone().unwrap_or_else(|| "-".into()));
+    if path.starts_with("/redirect") {
+        let head = format!("HTTP/1.1 302 Found
+Location: /files/{}
+Content-Length: 0
+Connection: close
+
+", opts.file_name);
+        sock.write_all(head.as_bytes()).await?;
+        return Ok(());
+    }
     if path.starts_with("http://") {
         stats.proxied.fetch_add(1, Ordering::Relaxed);
     }
@@ -137,8 +155,9 @@ Connection: close
     let len = if size == 0 { 0 } else { end - start + 1 };
     let mut headers = format!(
         "HTTP/1.1 {status}\r\nContent-Length: {len}\r\nContent-Type: application/octet-stream\r\n\
-         Content-Disposition: attachment; filename=\"{}\"\r\nETag: {}\r\nConnection: close\r\n",
-        opts.file_name, opts.etag
+         Content-Disposition: {}\r\nETag: {}\r\nConnection: close\r\n",
+        opts.content_disposition.clone().unwrap_or_else(|| format!("attachment; filename=\"{}\"", opts.file_name)),
+        opts.etag
     );
     if opts.ranges {
         headers.push_str("Accept-Ranges: bytes\r\n");

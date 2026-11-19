@@ -827,7 +827,8 @@ async fn run(inner: &Arc<Inner>, id: i64, cancel: &CancellationToken) -> Result<
     let temp = match &d.temp_path {
         Some(t) => PathBuf::from(t),
         None => {
-            let t = names::unique_path(&save_dir, &format!("{}.part", d.file_name));
+            // claimed atomically: two downloads of the same file must never share a .part
+            let t = names::reserve_unique(&save_dir, &format!("{}.part", d.file_name))?;
             db.set_temp_path(id, &t.to_string_lossy())?;
             t
         }
@@ -873,8 +874,13 @@ async fn run(inner: &Arc<Inner>, id: i64, cancel: &CancellationToken) -> Result<
     match transfer {
         Transfer::Paused => Ok(Outcome::Paused),
         Transfer::Complete(total) => {
-            let target = names::unique_path(&save_dir, &d.file_name);
-            rename_with_retry(&temp, &target).await?;
+            // Claim the final name first (an empty placeholder), then move the data over it, so
+            // we never replace a file someone else created meanwhile.
+            let target = names::reserve_unique(&save_dir, &d.file_name)?;
+            if let Err(e) = rename_with_retry(&temp, &target).await {
+                let _ = std::fs::remove_file(&target);
+                return Err(e);
+            }
             let final_name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(d.file_name);
             db.mark_done(id, &final_name, total)?;
             Ok(Outcome::Done(target))

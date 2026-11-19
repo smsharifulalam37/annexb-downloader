@@ -91,6 +91,21 @@ pub fn unique_path(dir: &Path, name: &str) -> PathBuf {
     dir.join(format!("{stem} ({}){ext}", super::types::now_ms()))
 }
 
+/// Like [`unique_path`], but claims the name by creating an empty file there atomically, so
+/// two downloads (or another program) can never end up with the same path.
+pub fn reserve_unique(dir: &Path, name: &str) -> std::io::Result<PathBuf> {
+    let (stem, ext) = split_ext(name);
+    for n in 0..10_000u32 {
+        let candidate = if n == 0 { dir.join(name) } else { dir.join(format!("{stem} ({n}){ext}")) };
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&candidate) {
+            Ok(_) => return Ok(candidate),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "no free file name"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -122,6 +122,20 @@ mod tests {
         assert_eq!(decide(&s, at("2026-11-18", "03:00"), Some(at("2026-11-18", "02:00")), true), Due::Nothing);
     }
 
+    /// F05-E4: when clocks go back, 01:30 happens twice; the queue must start only once.
+    /// When they go forward, 02:30 never happens; the window still opens at the next tick.
+    #[test]
+    fn daylight_saving() {
+        let s = sched("01:30", Some("04:00"), vec![], "periodic");
+        let first = at("2026-10-25", "01:30");
+        assert_eq!(decide(&s, first, None, false), Due::Start);
+        // an hour later the wall clock says 01:30 again
+        assert_eq!(decide(&s, at("2026-10-25", "01:30"), Some(first), true), Due::Nothing);
+        // spring forward: 02:00 jumps to 03:00, so a 02:30 start is first seen at 03:00
+        let s2 = sched("02:30", Some("06:00"), vec![], "periodic");
+        assert_eq!(decide(&s2, at("2026-03-29", "03:00"), None, false), Due::Start);
+    }
+
     #[test]
     fn days_of_week() {
         let s = sched("09:00", Some("17:00"), vec![6, 7], "periodic"); // weekends
