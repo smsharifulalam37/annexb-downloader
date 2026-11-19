@@ -45,10 +45,10 @@ try {
 
   // start with Windows -> HKCU Run
   await invoke("settings_set", { settings: { ...s2, startWithWindows: true } });
-  const run = ps("(Get-ItemProperty 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Run' -Name 'Steadyhaul' -ErrorAction SilentlyContinue).'Steadyhaul'");
+  const run = ps("(Get-ItemProperty 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Run' -Name 'Annexb Downloader' -ErrorAction SilentlyContinue).'Annexb Downloader'");
   check(run.includes("dm-app.exe") && run.includes("--background"), "Start with Windows adds the Run entry", run);
   await invoke("settings_set", { settings: { ...s2, startWithWindows: false } });
-  const gone = ps("[bool](Get-ItemProperty 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Run' -Name 'Steadyhaul' -ErrorAction SilentlyContinue)");
+  const gone = ps("[bool](Get-ItemProperty 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Run' -Name 'Annexb Downloader' -ErrorAction SilentlyContinue)");
   check(gone === "False", "turning it off removes it");
 
   // site login -> Windows Credential Manager

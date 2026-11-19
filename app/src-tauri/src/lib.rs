@@ -334,7 +334,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     }
     TrayIconBuilder::with_id("main")
         .icon(app.default_window_icon().expect("bundled icon").clone())
-        .tooltip("Steadyhaul")
+        .tooltip("Annexb Downloader")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, e| match e.id().as_ref() {

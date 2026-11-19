@@ -1,10 +1,10 @@
 const $ = (id) => document.getElementById(id);
 
 const STATES = {
-  running: { dot: "ok", text: "Steadyhaul is ready" },
-  "not-running": { dot: "warn", text: "Steadyhaul isn't running", hint: "That's fine: it starts by itself when you download a file." },
-  "not-installed": { dot: "bad", text: "Steadyhaul isn't installed", hint: "Install the Steadyhaul app, then open this again." },
-  error: { dot: "bad", text: "Can't reach Steadyhaul" },
+  running: { dot: "ok", text: "Annexb Downloader is ready" },
+  "not-running": { dot: "warn", text: "Annexb Downloader isn't running", hint: "That's fine: it starts by itself when you download a file." },
+  "not-installed": { dot: "bad", text: "Annexb Downloader isn't installed", hint: "Install the Annexb Downloader app, then open this again." },
+  error: { dot: "bad", text: "Can't reach Annexb Downloader" },
 };
 
 async function render() {

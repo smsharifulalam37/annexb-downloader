@@ -214,7 +214,7 @@ chrome.downloads.onCreated.addListener(async (item) => {
   } else {
     // Declined, app missing, or an error: the browser carries on as if we weren't here.
     await chrome.downloads.resume(item.id).catch(() => {});
-    if (reply.type === "error") console.warn("Steadyhaul:", reply.message);
+    if (reply.type === "error") console.warn("Annexb Downloader:", reply.message);
   }
 });
 
@@ -222,7 +222,7 @@ chrome.downloads.onCreated.addListener(async (item) => {
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.removeAll(() => {
-    chrome.contextMenus.create({ id: "dm-link", title: "Download with Steadyhaul", contexts: ["link"] });
+    chrome.contextMenus.create({ id: "dm-link", title: "Download with Annexb Downloader", contexts: ["link"] });
     chrome.contextMenus.create({ id: "dm-selection", title: "Download all links in the selection", contexts: ["selection"] });
   });
 });
@@ -255,7 +255,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
       });
       urls = res?.result ?? [];
     } catch (e) {
-      console.warn("Steadyhaul: can't read links on this page", e);
+      console.warn("Annexb Downloader: can't read links on this page", e);
     }
     if (!urls.length) return;
     // Cookies only when every link is on one site; never send one site's cookies to another.

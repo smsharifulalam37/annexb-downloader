@@ -434,7 +434,7 @@ function Empty({ filtered, onAdd, onShowAll }: { filtered: boolean; onAdd: () =>
       ) : (
         <>
           <p className="text-subtitle font-semibold">Nothing here yet</p>
-          <p className="max-w-80 text-muted">Paste a link, or click any download in your browser. Steadyhaul takes it from there.</p>
+          <p className="max-w-80 text-muted">Paste a link, or click any download in your browser. Annexb Downloader takes it from there.</p>
           <Button variant="primary" icon={Plus} onClick={onAdd}>Add URL</Button>
         </>
       )}

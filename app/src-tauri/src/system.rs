@@ -81,16 +81,18 @@ impl Credentials for WindowsCredentials {
 // ---------------------------------------------------------------- start with Windows
 
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-const RUN_VALUE: &str = "Steadyhaul";
-/// The entry the unbranded builds wrote; removed so it never lingers.
-const LEGACY_RUN_VALUE: &str = "Download Manager";
+const RUN_VALUE: &str = "Annexb Downloader";
+/// Entries earlier builds wrote (unbranded, then the first name); removed so they never linger.
+const LEGACY_RUN_VALUES: [&str; 2] = ["Download Manager", "Steadyhaul"];
 
 #[cfg(windows)]
 pub fn set_start_with_windows(on: bool) -> std::io::Result<()> {
     use winreg::RegKey;
     use winreg::enums::{HKEY_CURRENT_USER, KEY_SET_VALUE};
     let key = RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags(RUN_KEY, KEY_SET_VALUE)?;
-    let _ = key.delete_value(LEGACY_RUN_VALUE);
+    for old in LEGACY_RUN_VALUES {
+        let _ = key.delete_value(old);
+    }
     if on {
         let exe = std::env::current_exe()?;
         key.set_value(RUN_VALUE, &format!("\"{}\" --background", exe.display()))
