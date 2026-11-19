@@ -1,0 +1,63 @@
+/* Tailwind v4 mapping (copied from replica/design). Imported by styles/index.css:
+     @import "tailwindcss";
+     @import "../../replica/design/tokens.css";   (copy into the app during build)
+     @import "./tailwind.theme.css";
+   Then components use bg-surface, text-muted, border-input, h-row, w-sidebar, ...
+   never raw hex or px. */
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-raised: var(--surface-raised);
+  --color-row-hover: var(--row-hover);
+  --color-row-selected: var(--row-selected);
+  --color-border: var(--border);
+  --color-border-input: var(--border-input);
+  --color-text: var(--text);
+  --color-muted: var(--text-muted);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-focus: var(--focus);
+  --color-danger: var(--danger);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-info: var(--info);
+  --color-progress-track: var(--progress-track);
+  --color-progress-active: var(--progress-active);
+  --color-progress-paused: var(--progress-paused);
+  --color-progress-done: var(--progress-done);
+  --color-progress-error: var(--progress-error);
+
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+
+  --text-caption: var(--text-caption);   --text-caption--line-height: var(--leading-caption);
+  --text-body: var(--text-body);         --text-body--line-height: var(--leading-body);
+  --text-subtitle: var(--text-subtitle); --text-subtitle--line-height: var(--leading-subtitle);
+  --text-title: var(--text-title);       --text-title--line-height: var(--leading-title);
+  --text-display: var(--text-display);   --text-display--line-height: var(--leading-display);
+
+  --spacing: 4px;   /* p-1 = 4px, p-2 = 8px, p-3 = 12px, p-4 = 16px, p-6 = 24px, p-8 = 32px */
+
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius-md);
+  --radius-lg: var(--radius-lg);
+
+  --shadow-flyout: var(--shadow-flyout);
+  --shadow-dialog: var(--shadow-dialog);
+
+  --ease-out: var(--ease);
+}
+
+@utility h-row { height: var(--size-row); }
+@utility h-row-compact { height: var(--size-row-compact); }
+@utility h-control { height: var(--size-control); }
+@utility h-control-sm { height: var(--size-control-sm); }
+@utility h-toolbar { height: var(--size-toolbar); }
+@utility h-titlebar { height: var(--size-titlebar); }
+@utility w-sidebar { width: var(--size-sidebar); }
+@utility w-dialog-sm { width: var(--size-dialog-sm); }
+@utility w-dialog-md { width: var(--size-dialog-md); }
+@utility w-dialog-lg { width: var(--size-dialog-lg); }
+@utility size-icon { width: var(--size-icon); height: var(--size-icon); }
+@utility size-icon-toolbar { width: var(--size-icon-toolbar); height: var(--size-icon-toolbar); }

@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The main window. All file and network access goes through our own commands, not plugin APIs.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

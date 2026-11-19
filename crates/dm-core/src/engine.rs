@@ -265,6 +265,18 @@ impl Engine {
         }
     }
 
+    /// App exit: save every running download's progress, but leave it marked as
+    /// downloading so [`Engine::recover`] resumes it on the next launch, as after a crash.
+    pub async fn shutdown(&self) {
+        let ids: Vec<i64> = lock(&self.inner.tasks).keys().copied().collect();
+        for id in &ids {
+            let _ = self.pause(*id).await;
+        }
+        for id in ids {
+            let _ = self.inner.db.set_status(id, Status::Downloading, None);
+        }
+    }
+
     /// Remove from the list. With `delete_files`, also delete the finished file.
     /// The `.part` file of an unfinished download is always deleted.
     pub async fn delete(&self, id: i64, delete_files: bool) -> Result<()> {

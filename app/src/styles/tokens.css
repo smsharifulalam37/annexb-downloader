@@ -1,0 +1,108 @@
+/* Generated from tokens.json + tokens-dark.json. Edit the JSON, then regenerate.
+   Theme: follows Windows by default; the app sets data-theme="light"|"dark" when the
+   user picks one in Options. */
+
+:root {
+  /* colour: light */
+  --bg: #ffffff;
+  --surface: #f3f3f3;
+  --surface-raised: #fbfbfb;
+  --row-hover: #f0f2f5;
+  --row-selected: #dfe6ee;
+  --border: #e0e0e0;
+  --border-input: #858585;
+  --text: #1b1b1b;
+  --text-muted: #5f5f5f;
+  --accent: #3e5266;
+  --on-accent: #ffffff;
+  --focus: #3e5266;
+  --danger: #b42318;
+  --success: #11692f;
+  --warning: #8a5a00;
+  --info: #0b5cad;
+  --progress-track: #e3e3e3;
+  --progress-active: #0b5cad;
+  --progress-paused: #8a5a00;
+  --progress-done: #11692f;
+  --progress-error: #b42318;
+
+  /* type */
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
+  --text-caption: 12px;     --leading-caption: 16px;
+  --text-body: 14px;        --leading-body: 20px;
+  --text-subtitle: 16px;    --leading-subtitle: 22px;
+  --text-title: 20px;       --leading-title: 28px;
+  --text-display: 28px;     --leading-display: 36px;
+
+  /* space (index = step) */
+  --space-0: 0; --space-1: 2px; --space-2: 4px; --space-3: 8px; --space-4: 12px;
+  --space-5: 16px; --space-6: 24px; --space-7: 32px; --space-8: 48px;
+
+  /* radius, shadow, motion */
+  --radius-sm: 4px; --radius-md: 6px; --radius-lg: 8px; --radius-pill: 999px;
+  --shadow-flyout: 0 8px 16px rgba(0,0,0,.14);
+  --shadow-dialog: 0 32px 64px rgba(0,0,0,.18), 0 2px 21px rgba(0,0,0,.12);
+  --motion-fast: 100ms; --motion-base: 167ms; --ease: cubic-bezier(0,0,0,1);
+
+  /* sizes */
+  --size-titlebar: 32px; --size-toolbar: 48px; --size-toolbar-compact: 40px;
+  --size-sidebar: 220px; --size-sidebar-min: 160px;
+  --size-row: 32px; --size-row-compact: 28px;
+  --size-control: 32px; --size-control-sm: 24px;
+  --size-icon: 16px; --size-icon-toolbar: 20px;
+  --size-progress-bar: 4px; --size-progress-bar-segments: 12px;
+  --size-dialog-sm: 440px; --size-dialog-md: 560px; --size-dialog-lg: 720px;
+
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #1e1e1e; --surface: #252525; --surface-raised: #2c2c2c;
+    --row-hover: #2e3236; --row-selected: #33404d;
+    --border: #3b3b3b; --border-input: #8c8c8c;
+    --text: #f0f0f0; --text-muted: #b0b0b0;
+    --accent: #a7b6c6; --on-accent: #141414; --focus: #a7b6c6;
+    --danger: #ff8f85; --success: #6ccf8f; --warning: #f0c060; --info: #79b4ff;
+    --progress-track: #3a3a3a; --progress-active: #79b4ff; --progress-paused: #f0c060;
+    --progress-done: #6ccf8f; --progress-error: #ff8f85;
+    --shadow-flyout: 0 8px 16px rgba(0,0,0,.40);
+    --shadow-dialog: 0 32px 64px rgba(0,0,0,.50), 0 2px 21px rgba(0,0,0,.36);
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg: #1e1e1e; --surface: #252525; --surface-raised: #2c2c2c;
+  --row-hover: #2e3236; --row-selected: #33404d;
+  --border: #3b3b3b; --border-input: #8c8c8c;
+  --text: #f0f0f0; --text-muted: #b0b0b0;
+  --accent: #a7b6c6; --on-accent: #141414; --focus: #a7b6c6;
+  --danger: #ff8f85; --success: #6ccf8f; --warning: #f0c060; --info: #79b4ff;
+  --progress-track: #3a3a3a; --progress-active: #79b4ff; --progress-paused: #f0c060;
+  --progress-done: #6ccf8f; --progress-error: #ff8f85;
+  --shadow-flyout: 0 8px 16px rgba(0,0,0,.40);
+  --shadow-dialog: 0 32px 64px rgba(0,0,0,.50), 0 2px 21px rgba(0,0,0,.36);
+  color-scheme: dark;
+}
+
+/* base */
+html, body {
+  background: var(--bg);
+  color: var(--text);
+  font: 400 var(--text-body)/var(--leading-body) var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;            /* desktop app: no stray text selection on chrome */
+}
+input, textarea, [data-selectable] { user-select: text; }
+.num { font-variant-numeric: tabular-nums; }   /* sizes, speeds, times in tables */
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; border-radius: var(--radius-sm); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0ms !important; animation-duration: 0ms !important; }
+}
+@media (forced-colors: active) {
+  /* Windows High Contrast: let the OS colours win; keep progress visible */
+  .progress-fill { forced-color-adjust: none; background: Highlight; }
+}
