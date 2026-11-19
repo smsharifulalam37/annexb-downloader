@@ -123,7 +123,7 @@ export function CatchWindow({ api, cid }: { api: Api; cid: number }) {
         {info && (
           <p className="flex min-w-0 items-center gap-2 text-caption text-muted" title={info.url}>
             <Globe className="size-icon shrink-0" aria-hidden />
-            <span className="truncate">From {host(info.tabUrl) ?? host(info.url)} · {middle(info.url, 70)}</span>
+            <span className="truncate">{info.source === "clipboard" ? "You copied this link" : `From ${host(info.tabUrl) ?? host(info.url)}`} · {middle(info.url, 70)}</span>
           </p>
         )}
         {probe && (probe.resumable ? (

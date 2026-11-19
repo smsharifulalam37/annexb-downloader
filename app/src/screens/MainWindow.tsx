@@ -2,16 +2,21 @@
 // the selected download, the S04 view for now), status bar.
 
 import {
-  ArrowDown, ArrowUp, CirclePause, Download as DownloadIcon, ExternalLink, FolderOpen, Inbox, Link, ListX, Pause, Play, Plus, Trash2,
+  ArrowDown, ArrowUp, CalendarClock, CirclePause, Download as DownloadIcon, ExternalLink, FolderOpen, Inbox, Info, Link, ListMinus,
+  ListOrdered, ListPlus, ListX, Pause, Play, Plus, Settings2, Trash2,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { bytes, eta, middle, percent, speed, when } from "../format";
-import type { Download, Segment, SegmentProgress, Status } from "../types";
+import type { Download, Queue, Segment, SegmentProgress, Status, WhenDoneRequest } from "../types";
 import { useDownloads } from "../useDownloads";
 import { Button, Dialog, ProgressBar, SegmentBar, StatusLabel, ToolbarButton, typeIcon } from "../components/ui";
 import { AddUrlDialog } from "./AddUrlDialog";
+import { OptionsDialog } from "./OptionsDialog";
+import { PropertiesDialog } from "./PropertiesDialog";
+import { QueuesDialog } from "./QueuesDialog";
+import { WhenDoneDialog } from "./WhenDoneDialog";
 
-type Filter = { kind: "all" } | { kind: "unfinished" } | { kind: "finished" } | { kind: "category"; id: number };
+type Filter = { kind: "all" } | { kind: "unfinished" } | { kind: "finished" } | { kind: "category"; id: number } | { kind: "queue"; id: number };
 type SortKey = "name" | "size" | "progress" | "status" | "added";
 
 const isActive = (s: Status) => s === "downloading" || s === "connecting";
@@ -30,24 +35,39 @@ export function MainWindow() {
   const [confirmDelete, setConfirmDelete] = useState<number[] | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [defaultDir, setDefaultDir] = useState("");
+  const [queues, setQueues] = useState<Queue[]>([]);
+  const [showQueues, setShowQueues] = useState<number | true | null>(null);
+  const [showOptions, setShowOptions] = useState(false);
+  const [props, setProps] = useState<Download | null>(null);
+  const [whenDone, setWhenDone] = useState<WhenDoneRequest | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => { api?.defaultDir().then(setDefaultDir); }, [api]);
-  // "Add URL…" from the tray menu
+  useEffect(() => { api?.defaultDir().then(setDefaultDir); }, [api, showOptions]);
+  const reloadQueues = useCallback(() => api?.queues().then(setQueues), [api]);
+  // tray commands, queue changes, and "queue done, shut down?" requests
   useEffect(() => {
-    let off: (() => void) | undefined;
-    api?.onUiCommand((cmd) => cmd === "add-url" && setAdding(true)).then((f) => (off = f));
-    return () => off?.();
-  }, [api]);
+    if (!api) return;
+    const offs: (() => void)[] = [];
+    reloadQueues();
+    api.onUiCommand((cmd) => cmd === "add-url" && setAdding(true)).then((f) => offs.push(f));
+    api.onEvent((e) => { if (e.type === "queue" || e.type === "queueFinished") reloadQueues(); }).then((f) => offs.push(f));
+    api.onWhenDone(setWhenDone).then((f) => offs.push(f));
+    return () => offs.forEach((f) => f());
+  }, [api, reloadQueues]);
 
   const catName = useCallback((id: number | null) => categories.find((c) => c.id === id)?.name, [categories]);
+  const queueOf = useCallback((id: number) => queues.find((q) => q.itemIds.includes(id)), [queues]);
 
   const visible = useMemo(() => {
+    const inQueue = filter.kind === "queue" ? new Set(queues.find((q) => q.id === filter.id)?.itemIds ?? []) : null;
+    const order = filter.kind === "queue" ? queues.find((q) => q.id === filter.id)?.itemIds ?? [] : [];
     const f = downloads.filter((d) =>
       filter.kind === "all" ? true
       : filter.kind === "unfinished" ? d.status !== "done"
       : filter.kind === "finished" ? d.status === "done"
+      : filter.kind === "queue" ? inQueue!.has(d.id)
       : d.categoryId === filter.id);
+    if (filter.kind === "queue") return f.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)); // queue order
     const val = (d: Download): string | number => {
       switch (sort.key) {
         case "name": return d.fileName.toLowerCase();
@@ -93,11 +113,12 @@ export function MainWindow() {
   // global shortcuts
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (adding || confirmDelete) return;
+      if (adding || confirmDelete || showOptions || showQueues !== null || props || whenDone) return;
       const k = e.key.toLowerCase();
       if (e.ctrlKey && k === "n") { e.preventDefault(); setAdding(true); }
       else if (e.ctrlKey && k === "r") { e.preventDefault(); act.start(); }
       else if (e.ctrlKey && k === "p") { e.preventDefault(); act.pause(); }
+      else if (e.ctrlKey && k === ",") { e.preventDefault(); setShowOptions(true); }
       else if (e.ctrlKey && k === "a" && document.activeElement === listRef.current) { e.preventDefault(); setSelected(new Set(visible.map((d) => d.id))); }
     };
     window.addEventListener("keydown", onKey);
@@ -177,6 +198,9 @@ export function MainWindow() {
         <ToolbarButton icon={ListX} label="Clear done" onClick={act.clearFinished} disabled={!counts.finished} />
         <div className="mx-1 h-6 w-px bg-border" />
         <ToolbarButton icon={FolderOpen} label="Folder" shortcut="Ctrl+Enter" onClick={act.folder} disabled={!single} />
+        <div className="mx-1 h-6 w-px bg-border" />
+        <ToolbarButton icon={CalendarClock} label="Scheduler" onClick={() => setShowQueues(true)} disabled={!api} />
+        <ToolbarButton icon={Settings2} label="Options" shortcut="Ctrl+," onClick={() => setShowOptions(true)} disabled={!api} />
         {api?.isFake && <span className="ml-auto mr-2 rounded-sm bg-row-selected px-2 py-0.5 text-caption text-muted">Browser preview: simulated downloads</span>}
       </div>
 
@@ -190,6 +214,14 @@ export function MainWindow() {
           {categories.map((c) => (
             <SideItem key={c.id} label={c.name} count={counts.byCat.get(c.id) ?? 0} icon={typeIcon(c.name)}
               active={filter.kind === "category" && filter.id === c.id} onClick={() => setFilter({ kind: "category", id: c.id })} />
+          ))}
+          <div className="mt-3 mb-1 flex items-center px-4 text-caption text-muted">
+            <span className="flex-1">Queues</span>
+            <button className="rounded-sm px-1 hover:bg-row-hover" aria-label="Manage queues" title="Manage queues" onClick={() => setShowQueues(true)}><Settings2 className="size-3" aria-hidden /></button>
+          </div>
+          {queues.map((q) => (
+            <SideItem key={`q${q.id}`} label={q.isRunning ? `${q.name} (running)` : q.name} count={q.itemIds.length} icon={q.isRunning ? Play : ListOrdered}
+              active={filter.kind === "queue" && filter.id === q.id} onClick={() => setFilter({ kind: "queue", id: q.id })} />
           ))}
         </nav>
 
@@ -229,9 +261,18 @@ export function MainWindow() {
           { label: "Resume", icon: Play, hint: "Ctrl+R", disabled: !sel.some(canStart), run: act.start },
           { label: "Pause", icon: Pause, hint: "Ctrl+P", disabled: !sel.some(canPause), run: act.pause },
           null,
+          null,
+          ...queues.map((q) => ({ label: `Add to ${q.name}`, icon: ListPlus, disabled: !sel.length || sel.every((d) => queueOf(d.id)?.id === q.id), run: () => api && api.queueAdd(q.id, sel.map((d) => d.id)).then(reloadQueues) })),
+          { label: "Remove from queue", icon: ListMinus, disabled: !sel.some((d) => queueOf(d.id)), run: () => api && api.queueRemove(sel.map((d) => d.id)).then(reloadQueues) },
+          null,
+          { label: "Properties…", icon: Info, disabled: !single, run: () => single && setProps(single) },
           { label: "Delete", icon: Trash2, hint: "Del", danger: true, run: act.remove },
         ]} />
       )}
+      {showQueues !== null && api && <QueuesDialog api={api} downloads={downloads} initial={typeof showQueues === "number" ? showQueues : filter.kind === "queue" ? filter.id : undefined} onClose={() => { setShowQueues(null); reloadQueues(); }} />}
+      {showOptions && api && <OptionsDialog api={api} onClose={() => setShowOptions(false)} />}
+      {props && api && <PropertiesDialog api={api} d={props} onClose={() => setProps(null)} />}
+      {whenDone && api && <WhenDoneDialog api={api} req={whenDone} onClose={() => setWhenDone(null)} />}
       {adding && api && <AddUrlDialog api={api} categories={categories} defaultDir={defaultDir} onClose={() => setAdding(false)} />}
       {confirmDelete && api && <DeleteDialog ids={confirmDelete} downloads={downloads} onClose={() => setConfirmDelete(null)}
         onConfirm={async (files) => { await api.remove(confirmDelete, files); setConfirmDelete(null); }} />}

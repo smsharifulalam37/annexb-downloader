@@ -278,6 +278,21 @@ impl Db {
         Ok(())
     }
 
+    /// Options > Save to / File types: a category's folder (None = default) and extensions.
+    pub fn update_category(&self, id: i64, save_dir: Option<&str>, extensions: &[String]) -> Result<()> {
+        let exts: Vec<String> = extensions
+            .iter()
+            .map(|e| e.trim().trim_start_matches('.').to_ascii_lowercase())
+            .filter(|e| !e.is_empty() && e.chars().all(|c| c.is_ascii_alphanumeric()))
+            .collect();
+        let c = self.lock();
+        c.execute(
+            "UPDATE categories SET save_dir = ?2, extensions = ?3, updated_at = ?4 WHERE id = ?1",
+            params![id, save_dir.map(str::trim).filter(|d| !d.is_empty()), serde_json::to_string(&exts).unwrap_or_else(|_| "[]".into()), now_ms()],
+        )?;
+        Ok(())
+    }
+
     pub fn mark_schedule_ran(&self, queue_id: i64, at_ms: i64) -> Result<()> {
         let c = self.lock();
         c.execute(

@@ -26,6 +26,7 @@ export interface Download {
   addedAt: number;
   startedAt: number | null;
   finishedAt: number | null;
+  speedLimitBps: number | null;
 }
 
 export interface Segment {
@@ -86,7 +87,9 @@ export type EngineEvent =
     }
   | { type: "state"; id: number; status: Status; error: string | null }
   | ({ type: "added" } & Download)
-  | { type: "done"; id: number; path: string };
+  | { type: "done"; id: number; path: string }
+  | { type: "queue"; id: number; running: boolean }
+  | { type: "queueFinished"; id: number; name: string; whenDone: string; programPath: string | null };
 
 /** Live numbers that only exist while a download runs. */
 export interface Live {
@@ -103,4 +106,68 @@ export interface CatchView {
   size: number | null;
   mime: string | null;
   tabUrl: string | null;
+  /** "browser" or "clipboard" */
+  source: string;
 }
+
+export interface ServerLimit { host: string; max: number }
+
+export interface ProxySettings {
+  mode: "system" | "none" | "manual";
+  address: string | null;
+  username: string | null;
+  bypass: string[];
+}
+
+export interface Settings {
+  maxConnections: number;
+  speedLimitKbps: number | null;
+  speedLimitOn: boolean;
+  serverLimits: ServerLimit[];
+  defaultDir: string | null;
+  retryCount: number;
+  proxy: ProxySettings;
+  showCatchPrompt: boolean;
+  showDoneDialog: boolean;
+  clipboardMonitor: boolean;
+  startWithWindows: boolean;
+  theme: "system" | "light" | "dark";
+}
+
+export interface SiteLogin { id: number; urlPattern: string; username: string; credentialKey: string }
+
+export type WhenDone = "nothing" | "exit" | "sleep" | "hibernate" | "shutdown" | "run_program";
+
+export interface Schedule {
+  mode: "once" | "periodic";
+  startTime: string | null;
+  stopTime: string | null;
+  runDate: string | null;
+  daysOfWeek: number[];
+  repeatMinutes: number | null;
+  whenDone: WhenDone;
+  programPath: string | null;
+  keepAwake: boolean;
+  lastRunAt?: number | null;
+}
+
+export interface Queue {
+  id: number;
+  name: string;
+  kind: "main" | "sync" | "custom";
+  filesAtOnce: number;
+  maxRetries: number | null;
+  retryDelayS: number;
+  isRunning: boolean;
+  schedule: Schedule | null;
+  itemIds: number[];
+}
+
+export interface QueuePatch {
+  name?: string;
+  filesAtOnce?: number;
+  maxRetries?: number | null;
+  retryDelayS?: number;
+}
+
+export interface WhenDoneRequest { queue: string; action: WhenDone; program: string | null }

@@ -18,6 +18,9 @@ pub const HOST_NAME: &str = "app.dm.desktop";
 /// Store builds get their own IDs, which are added here when they exist.
 pub const ALLOWED_EXTENSION_IDS: &[&str] = &["phmmcfldpfikmoefibaafjbldaefclme"];
 
+/// The Firefox build's add-on ID (browser_specific_settings.gecko.id).
+pub const FIREFOX_EXTENSION_ID: &str = "download-manager@app.dm.desktop";
+
 /// Browsers cap a message *to* the host at 4 GB and *from* the host at 1 MB.
 pub const MAX_MESSAGE: usize = 1024 * 1024;
 
@@ -43,6 +46,9 @@ pub struct CatchInfo {
     /// `name=value; name2=value2` for the download URL only. Kept in memory, never stored.
     pub cookies: Option<String>,
     pub incognito: bool,
+    /// "browser" (default), "clipboard"... Set by the app, not the extension.
+    #[serde(skip_deserializing)]
+    pub source: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

@@ -9,7 +9,7 @@ use std::sync::atomic::Ordering;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
 pub fn headers_of(c: &CatchInfo) -> RequestHeaders {
-    RequestHeaders { referrer: c.referrer.clone(), user_agent: c.user_agent.clone(), cookies: c.cookies.clone() }
+    RequestHeaders { referrer: c.referrer.clone(), user_agent: c.user_agent.clone(), cookies: c.cookies.clone(), ..Default::default() }
 }
 
 /// Run the pipe server for the life of the app.
@@ -43,6 +43,22 @@ async fn handle(app: &AppHandle, req: Request) -> Response {
         }
         Request::Ping => Response::Pong { running: true },
         Request::Catch(info) => {
+            if !state.engine.settings().show_catch_prompt {
+                // Options: don't ask, just download.
+                let engine = state.engine.clone();
+                let req = AddRequest {
+                    url: info.final_url.clone().unwrap_or_else(|| info.url.clone()),
+                    file_name: info.file_name.clone(),
+                    start: true,
+                    headers: headers_of(&info),
+                    source: Some("browser".into()),
+                    ..Default::default()
+                };
+                tauri::async_runtime::spawn(async move {
+                    let _ = engine.add(req).await;
+                });
+                return Response::Accepted;
+            }
             if url::Url::parse(&info.url).map(|u| !matches!(u.scheme(), "http" | "https")).unwrap_or(true) {
                 return Response::Declined { reason: "only http and https links".into() };
             }
@@ -61,7 +77,7 @@ async fn handle(app: &AppHandle, req: Request) -> Response {
                 return Response::Declined { reason: "no links".into() };
             }
             let engine = state.engine.clone();
-            let headers = RequestHeaders { referrer, user_agent, cookies };
+            let headers = RequestHeaders { referrer, user_agent, cookies, ..Default::default() };
             show_main(app);
             tauri::async_runtime::spawn(async move {
                 for url in urls.into_iter().take(500) {
@@ -75,7 +91,7 @@ async fn handle(app: &AppHandle, req: Request) -> Response {
     }
 }
 
-fn open_catch_window(app: &AppHandle, cid: u64) -> tauri::Result<()> {
+pub fn open_catch_window(app: &AppHandle, cid: u64) -> tauri::Result<()> {
     let w = WebviewWindowBuilder::new(app, format!("catch-{cid}"), WebviewUrl::App("index.html".into()))
         .title("New download")
         .inner_size(560.0, 372.0)
@@ -129,7 +145,39 @@ pub fn register_native_host(data_dir: &Path) -> std::io::Result<bool> {
         let (key, _) = hkcu.create_subkey(format!(r"{browser}\NativeMessagingHosts\{}", dm_ipc::HOST_NAME))?;
         key.set_value("", &manifest_path.to_string_lossy().as_ref())?;
     }
+
+    // Firefox: its own manifest format (add-on ids, not origins) and registry key.
+    let ff_path = data_dir.join("native-host-firefox.json");
+    let ff = serde_json::json!({
+        "name": dm_ipc::HOST_NAME,
+        "description": "Hands browser downloads to the download manager",
+        "path": host,
+        "type": "stdio",
+        "allowed_extensions": [dm_ipc::FIREFOX_EXTENSION_ID],
+    });
+    std::fs::write(&ff_path, serde_json::to_vec_pretty(&ff)?)?;
+    let (key, _) = hkcu.create_subkey(format!(r"Software\Mozilla\NativeMessagingHosts\{}", dm_ipc::HOST_NAME))?;
+    key.set_value("", &ff_path.to_string_lossy().as_ref())?;
     Ok(true)
+}
+
+/// S05: a small always-on-top window when a download finishes.
+pub fn open_done_window(app: &AppHandle, id: i64) -> tauri::Result<()> {
+    let label = format!("done-{id}");
+    if app.get_webview_window(&label).is_some() {
+        return Ok(());
+    }
+    WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
+        .title("Download complete")
+        .inner_size(460.0, 236.0)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .always_on_top(true)
+        .center()
+        .focused(true)
+        .build()?;
+    Ok(())
 }
 
 #[cfg(not(windows))]

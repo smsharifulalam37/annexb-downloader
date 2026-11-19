@@ -44,7 +44,7 @@ pub struct NewDownload {
 
 const DOWNLOAD_COLS: &str = "id, url, final_url, file_name, save_dir, temp_path, category_id, size_bytes,
     downloaded_bytes, status, resumable, max_connections, etag, last_modified, mime_type, referrer,
-    user_agent, source, description, error_text, added_at, started_at, finished_at";
+    user_agent, source, description, error_text, added_at, started_at, finished_at, speed_limit_bps";
 
 fn download_from_row(r: &Row) -> rusqlite::Result<Download> {
     Ok(Download {
@@ -71,6 +71,7 @@ fn download_from_row(r: &Row) -> rusqlite::Result<Download> {
         added_at: r.get(20)?,
         started_at: r.get(21)?,
         finished_at: r.get(22)?,
+        speed_limit_bps: r.get::<_, Option<i64>>(23)?.map(|v| v as u64),
     })
 }
 

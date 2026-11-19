@@ -72,6 +72,8 @@ pub struct Download {
     pub added_at: i64,
     pub started_at: Option<i64>,
     pub finished_at: Option<i64>,
+    /// This download's own speed cap in bytes per second, if any.
+    pub speed_limit_bps: Option<u64>,
 }
 
 /// One byte range of a download. `end` is inclusive, as in HTTP `Range`.
