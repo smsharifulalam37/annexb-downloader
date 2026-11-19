@@ -45,7 +45,7 @@ test("F02-H1 add a link and start it", async ({ page }) => {
   await expect(dialog.getByLabel("Save as")).toHaveValue("lecture-07.mp4");
   await expect(dialog.getByLabel("Category")).toHaveValue("5"); // Video, from .mp4
   await axe(page, "Add URL dialog");
-  await dialog.getByRole("button", { name: "Start download" }).click();
+  await dialog.getByRole("button", { name: "Download now" }).click();
   await expect(dialog).toBeHidden();
   await expect(rows(page)).toHaveCount(before + 1);
   await expect(page.getByRole("row", { name: /lecture-07\.mp4/ })).toBeVisible();
@@ -55,7 +55,7 @@ test("F02-E1 empty or not a link: can't start", async ({ page }) => {
   await open(page);
   await page.keyboard.press("Control+n");
   const dialog = page.getByRole("dialog", { name: "Add a download" });
-  const start = dialog.getByRole("button", { name: "Start download" });
+  const start = dialog.getByRole("button", { name: "Download now" });
   await expect(start).toBeDisabled();
   await dialog.getByLabel("Link").fill("hello");
   await page.waitForTimeout(700);
@@ -72,7 +72,7 @@ test("F02-E2 very long link and name keep the dialog usable", async ({ page }) =
   await expect(dialog.getByLabel("Save as")).toBeVisible();
   const box = await dialog.boundingBox();
   expect(box!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
-  await expect(dialog.getByRole("button", { name: "Start download" })).toBeInViewport();
+  await expect(dialog.getByRole("button", { name: "Download now" })).toBeInViewport();
 });
 
 test("F02-E5 double click on Start adds one download", async ({ page }) => {
@@ -81,7 +81,7 @@ test("F02-E5 double click on Start adds one download", async ({ page }) => {
   await page.keyboard.press("Control+n");
   const dialog = page.getByRole("dialog", { name: "Add a download" });
   await dialog.getByLabel("Link").fill("https://example.com/files/twice.zip");
-  const start = dialog.getByRole("button", { name: "Start download" });
+  const start = dialog.getByRole("button", { name: "Download now" });
   await expect(start).toBeEnabled();
   await start.dblclick();
   await expect(dialog).toBeHidden();

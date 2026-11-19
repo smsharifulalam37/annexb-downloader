@@ -38,7 +38,7 @@ export function DoneWindow({ api, id }: { api: Api; id: number }) {
         <CircleCheck className="mt-0.5 size-8 shrink-0 text-success" strokeWidth={1.5} aria-hidden />
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-subtitle font-semibold" title={d.fileName}>{d.fileName}</h1>
-          <p className="num text-muted">{bytes(d.sizeBytes)} · downloaded</p>
+          <p className="num text-muted">Finished · {bytes(d.sizeBytes)}, all of it saved</p>
           <p className="mt-1 truncate font-mono text-caption text-muted" title={d.saveDir}>{d.saveDir}</p>
           <label className="mt-3 flex items-center gap-2 text-caption text-muted">
             <input type="checkbox" checked={dontShow} onChange={(e) => setDontShow(e.target.checked)} className="size-4 accent-[var(--accent)]" />

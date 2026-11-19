@@ -84,8 +84,8 @@ export function AddUrlDialog({ api, categories, defaultDir, onClose }: { api: Ap
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button onClick={() => submit(false)} disabled={!ready} loading={saving === "later"}>Download later</Button>
-          <Button variant="primary" onClick={() => submit(true)} disabled={!ready} loading={saving === "now"}>Start download</Button>
+          <Button onClick={() => submit(false)} disabled={!ready} loading={saving === "later"}>Save for later</Button>
+          <Button variant="primary" onClick={() => submit(true)} disabled={!ready} loading={saving === "now"}>Download now</Button>
         </>
       }
     >
@@ -137,11 +137,11 @@ export function AddUrlDialog({ api, categories, defaultDir, onClose }: { api: Ap
             </div>
             {probe.resumable ? (
               <p className="flex items-center gap-2 text-caption text-muted">
-                <Info className="size-icon shrink-0" aria-hidden /> Downloads over several connections and can be paused and resumed.
+                <Info className="size-icon shrink-0" aria-hidden /> Safe to pause: it picks up where it left off.
               </p>
             ) : (
               <p className="flex items-center gap-2 text-caption text-warning">
-                <TriangleAlert className="size-icon shrink-0" aria-hidden /> This server can't pause and resume. If it's interrupted it starts again from the beginning.
+                <TriangleAlert className="size-icon shrink-0" aria-hidden /> This server doesn't allow resuming. If it's interrupted, it starts over.
               </p>
             )}
           </div>

@@ -189,14 +189,14 @@ try {
   const win = await cdp(catchTarget.webSocketDebuggerUrl);
   const shown = await waitFor(() => win.evaluate(`(() => {
       const name = document.querySelector("input")?.value;
-      const start = [...document.querySelectorAll("button")].find((b) => b.textContent.includes("Start download"));
+      const start = [...document.querySelectorAll("button")].find((b) => b.textContent.includes("Download now"));
       return name && start && !start.disabled ? { name, text: document.body.innerText } : null;
     })()`), "the catch window to be ready");
   check(shown.name === FILE, "catch window shows the file name", shown.name);
   check(/24\.0 MB/.test(shown.text), "catch window shows the size");
   check(!/session|e2e-123/.test(shown.text), "cookies are not shown in the window");
-  await win.evaluate(`[...document.querySelectorAll("button")].find((b) => b.textContent.includes("Start download")).click()`);
-  log("pressed Start download");
+  await win.evaluate(`[...document.querySelectorAll("button")].find((b) => b.textContent.includes("Download now")).click()`);
+  log("pressed Download now");
 
   // 6. the engine downloads it
   const done = await waitFor(async () => (await invoke("list_downloads")).find((d) => d.url.endsWith(`/files/${FILE}`) && d.source === "browser" && d.status === "done"), "the download to finish", 60000)

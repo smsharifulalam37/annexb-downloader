@@ -1,7 +1,7 @@
 # Capture one app's main window to a PNG at a fixed size. The window is made topmost for a
 # moment and copied from the screen (PrintWindow returns black for WebView2 content), then put
 # back where it was, at its old size, no longer topmost.
-#   powershell -File scripts\capture-window.ps1 -Process IDMan -Out replica\screens\S01.png
+#   powershell -File scripts\capture-window.ps1 -Process <process name> -Out replica\screens\S01.png
 param(
   [Parameter(Mandatory)] [string]$Process,
   [Parameter(Mandatory)] [string]$Out,

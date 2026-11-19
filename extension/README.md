@@ -19,7 +19,7 @@ Hands downloads to the desktop app. Plain Manifest V3 JavaScript, no build step.
   is missing or busy.
 - Cookies for the download's URL go to the app with the request and are kept in memory
   only. Batch links get cookies only when every link is on one site.
-- Right-click a link: **Download with Download Manager**. Select text with links:
+- Right-click a link: **Download with Steadyhaul**. Select text with links:
   **Download all links in the selection**.
 - The popup shows whether the app is running (without starting it), a master switch and a
   per-site switch.

@@ -1,10 +1,10 @@
 const $ = (id) => document.getElementById(id);
 
 const STATES = {
-  running: { dot: "ok", text: "Connected to the app" },
-  "not-running": { dot: "warn", text: "The app isn't running", hint: "It starts by itself when you download a file." },
-  "not-installed": { dot: "bad", text: "The app isn't installed", hint: "Install the Download Manager app, then reopen this window." },
-  error: { dot: "bad", text: "Can't reach the app" },
+  running: { dot: "ok", text: "Steadyhaul is ready" },
+  "not-running": { dot: "warn", text: "Steadyhaul isn't running", hint: "That's fine: it starts by itself when you download a file." },
+  "not-installed": { dot: "bad", text: "Steadyhaul isn't installed", hint: "Install the Steadyhaul app, then open this again." },
+  error: { dot: "bad", text: "Can't reach Steadyhaul" },
 };
 
 async function render() {

@@ -433,8 +433,8 @@ function Empty({ filtered, onAdd, onShowAll }: { filtered: boolean; onAdd: () =>
         </>
       ) : (
         <>
-          <p className="text-subtitle font-semibold">No downloads yet</p>
-          <p className="max-w-80 text-muted">Add a link, or click a download link in your browser once the extension is installed.</p>
+          <p className="text-subtitle font-semibold">Nothing here yet</p>
+          <p className="max-w-80 text-muted">Paste a link, or click any download in your browser. Steadyhaul takes it from there.</p>
           <Button variant="primary" icon={Plus} onClick={onAdd}>Add URL</Button>
         </>
       )}
@@ -489,7 +489,7 @@ function DeleteDialog({ ids, downloads, onClose, onConfirm }: { ids: number[]; d
       <Button onClick={onClose} data-autofocus>Cancel</Button>
       <Button variant="danger" loading={busy} onClick={async () => { setBusy(true); await onConfirm(files); }}>Delete</Button>
     </>}>
-      <p className="text-muted">They're removed from the list. Unfinished parts are deleted.</p>
+      <p className="text-muted">They leave the list, and any half-finished parts are deleted. Finished files stay unless you tick the box.</p>
       {anyDone && (
         <label className="mt-3 flex items-center gap-2">
           <input type="checkbox" checked={files} onChange={(e) => setFiles(e.target.checked)} className="size-4 accent-[var(--accent)]" />

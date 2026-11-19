@@ -127,9 +127,9 @@ export function CatchWindow({ api, cid }: { api: Api; cid: number }) {
           </p>
         )}
         {probe && (probe.resumable ? (
-          <p className="flex items-center gap-2 text-caption text-muted"><Info className="size-icon shrink-0" aria-hidden /> Downloads over several connections and can be paused and resumed.</p>
+          <p className="flex items-center gap-2 text-caption text-muted"><Info className="size-icon shrink-0" aria-hidden /> Safe to pause: it picks up where it left off.</p>
         ) : (
-          <p className="flex items-center gap-2 text-caption text-warning"><TriangleAlert className="size-icon shrink-0" aria-hidden /> This server can't pause and resume. If it's interrupted it starts again.</p>
+          <p className="flex items-center gap-2 text-caption text-warning"><TriangleAlert className="size-icon shrink-0" aria-hidden /> This server doesn't allow resuming. If it's interrupted, it starts over.</p>
         ))}
         {probeError && <p className="text-caption text-warning">Couldn't check the file first ({probeError}). You can still try to download it.</p>}
         {error && <p role="alert" className="text-caption text-danger">{error}</p>}
@@ -137,8 +137,8 @@ export function CatchWindow({ api, cid }: { api: Api; cid: number }) {
 
       <div className="flex justify-end gap-2 border-t border-border bg-surface px-6 py-4">
         <Button type="button" onClick={cancel}>Cancel</Button>
-        <Button type="button" onClick={() => go(false)} disabled={!ready} loading={busy === "later"}>Download later</Button>
-        <Button type="submit" variant="primary" disabled={!ready} loading={busy === "now"}>Start download</Button>
+        <Button type="button" onClick={() => go(false)} disabled={!ready} loading={busy === "later"}>Save for later</Button>
+        <Button type="submit" variant="primary" disabled={!ready} loading={busy === "now"}>Download now</Button>
       </div>
     </form>
   );

@@ -12,7 +12,7 @@ app/src-tauri/gen/
 app/test-results/
 app/playwright-report/
 
-# Screenshots of the original (your own IDM list) and diffs: local only
+# Screenshots of the original app (your own download list) and diffs: local only
 replica/screens/
 replica/clone-screens/
 replica/diffs/

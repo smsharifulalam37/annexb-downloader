@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Download Manager integration",
-  "short_name": "Download Manager",
-  "description": "Hands your downloads to the Download Manager desktop app for faster, resumable downloads.",
+  "name": "Steadyhaul for Chrome and Edge",
+  "short_name": "Steadyhaul",
+  "description": "Sends your downloads to Steadyhaul on your PC: faster over several connections, and safe to pause, close or lose Wi-Fi.",
   "version": "0.1.0",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA5pBw/EAUovHSSIIZsXRhUa5txUApF0ZdivtIGemdrckteDOPyopsntIO/Ryw2TiKQO3/FUg7/sQa8sykZcXUTXdOP3BPGPDk3dY08xT3CQ44h19cAm3iGD/A4JBWKRBo0SG//QSeOzHvy8HVjIVZdBWw+6vXGc3uBP9kP22WzlQiQ+fhr6woDZ7lkp9ddMlMR0xXAmos+bUJ73L73IckAEC7qC9G77F8uTKBOskwxhj1gfg1U3sWs9q8W0qpTK+cianIHn4G+SIDLxYfsOBY2/0aDrMyQMaSwmt9/eQXDv1R9SMs1fiQHDfwvItwhdbaWnm4qQS87jXLhlzCsoTEBQIDAQAB",
   "minimum_chrome_version": "116",
@@ -12,7 +12,7 @@
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Download Manager",
+    "default_title": "Steadyhaul",
     "default_icon": {
       "16": "icons/16.png",
       "32": "icons/32.png"
