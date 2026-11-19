@@ -23,7 +23,8 @@ const isActive = (s: Status) => s === "downloading" || s === "connecting";
 const canStart = (d: Download) => d.status !== "done" && !isActive(d.status);
 const canPause = (d: Download) => isActive(d.status) || d.status === "queued";
 
-const COLS = "grid-cols-[minmax(220px,1fr)_88px_150px_120px_96px_84px_72px]";
+// fits the default 1120 px window with the sidebar open (test X-A2b); the name takes the rest
+const COLS = "grid-cols-[minmax(160px,1fr)_80px_130px_112px_88px_76px_64px]";
 
 export function MainWindow() {
   const { api, downloads, live, categories } = useDownloads();

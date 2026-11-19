@@ -11,3 +11,8 @@ app/src-tauri/gen/
 # Playwright output
 app/test-results/
 app/playwright-report/
+
+# Screenshots of the original (your own IDM list) and diffs: local only
+replica/screens/
+replica/clone-screens/
+replica/diffs/

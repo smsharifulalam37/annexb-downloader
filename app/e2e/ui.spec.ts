@@ -196,6 +196,16 @@ test("X-A1 pop-ups pass axe: catch window and download complete", async ({ page 
   await axe(page, "download complete");
 });
 
+test("X-A2b default window (1120x680): every list column fits", async ({ page }) => {
+  // the real window is 1120 wide including its frame; the page gets a little less
+  await page.setViewportSize({ width: 1104, height: 641 });
+  await open(page);
+  const grid = page.getByRole("grid", { name: "Downloads" });
+  const overflow = await grid.evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(overflow, "list needs a sideways scroll").toBeLessThanOrEqual(0);
+  await expect(grid.getByRole("columnheader", { name: "Added" })).toBeInViewport({ ratio: 1 });
+});
+
 test("X-A2 smallest window (720x420) has no sideways scroll", async ({ page }) => {
   await page.setViewportSize({ width: 720, height: 420 });
   await open(page);
