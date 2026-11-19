@@ -115,6 +115,9 @@ pub struct RequestHeaders {
     pub referrer: Option<String>,
     pub user_agent: Option<String>,
     pub cookies: Option<String>,
+    /// Basic auth from a saved site login. Filled in by the engine, never from outside.
+    #[serde(skip)]
+    pub auth: Option<(String, String)>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -149,4 +152,9 @@ pub enum Event {
     Added(Download),
     #[serde(rename_all = "camelCase")]
     Done { id: i64, path: String },
+    /// A queue started or stopped.
+    Queue { id: i64, running: bool },
+    /// A queue ran out of work. The app carries out `when_done` (shut down, sleep...).
+    #[serde(rename_all = "camelCase")]
+    QueueFinished { id: i64, name: String, when_done: String, program_path: Option<String> },
 }

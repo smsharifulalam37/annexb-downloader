@@ -30,6 +30,9 @@ pub fn apply_headers(mut rb: RequestBuilder, h: &RequestHeaders) -> RequestBuild
     if let Some(c) = &h.cookies {
         rb = rb.header(header::COOKIE, c);
     }
+    if let Some((u, p)) = &h.auth {
+        rb = rb.basic_auth(u, Some(p));
+    }
     rb
 }
 

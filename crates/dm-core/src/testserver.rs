@@ -18,11 +18,13 @@ pub struct ServerOpts {
     pub file_name: String,
     /// Print one line per request (method, path, Range, Cookie) to stdout.
     pub log: bool,
+    /// Answer 401 unless the Authorization header is exactly this, e.g. "Basic dTpw".
+    pub require_auth: Option<String>,
 }
 
 impl Default for ServerOpts {
     fn default() -> Self {
-        ServerOpts { ranges: true, rate_per_conn: None, etag: "\"v1\"".into(), file_name: "test.bin".into(), log: false }
+        ServerOpts { ranges: true, rate_per_conn: None, etag: "\"v1\"".into(), file_name: "test.bin".into(), log: false, require_auth: None }
     }
 }
 
@@ -32,6 +34,8 @@ pub struct Stats {
     pub range_requests: AtomicUsize,
     /// Drop this many upcoming connections without answering (simulates a network cut).
     pub fail_next: AtomicUsize,
+    /// Requests in proxy form (`GET http://host/path`), i.e. sent through a proxy.
+    pub proxied: AtomicUsize,
 }
 
 /// Serve `file` on `listener` until the task is dropped.
@@ -85,6 +89,20 @@ async fn handle(mut sock: TcpStream, file: &PathBuf, opts: &ServerOpts, stats: &
         return Ok(()); // hang up without a response
     }
 
+    if path.starts_with("http://") {
+        stats.proxied.fetch_add(1, Ordering::Relaxed);
+    }
+    if let Some(want) = &opts.require_auth {
+        if header("authorization").as_deref() != Some(want.as_str()) {
+            sock.write_all(b"HTTP/1.1 401 Unauthorized
+WWW-Authenticate: Basic realm=\"test\"
+Content-Length: 0
+Connection: close
+
+").await?;
+            return Ok(());
+        }
+    }
     if path == "/page.html" {
         // A page linking to the file, for browser tests.
         let body = format!(

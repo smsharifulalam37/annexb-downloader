@@ -866,6 +866,7 @@ name = "dm-core"
 version = "0.1.0"
 dependencies = [
  "bytes",
+ "chrono",
  "futures-util",
  "hex",
  "percent-encoding",

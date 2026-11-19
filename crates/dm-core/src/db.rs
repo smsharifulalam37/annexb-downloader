@@ -107,7 +107,7 @@ impl Db {
         Ok(db)
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, Connection> {
+    pub(crate) fn lock(&self) -> std::sync::MutexGuard<'_, Connection> {
         // A panic while holding the lock leaves the connection usable; recover it.
         self.conn.lock().unwrap_or_else(|e| e.into_inner())
     }

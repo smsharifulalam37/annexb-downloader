@@ -12,7 +12,11 @@
 //! Files that can't be resumed (no range support, or unknown size) download over one
 //! connection and restart from zero if interrupted.
 
+use crate::credentials::{Credentials, MemoryCredentials};
 use crate::db::{Db, NewDownload};
+use crate::limiter::RateLimiter;
+use crate::records::{Queue, QueuePatch, Schedule, SiteLogin};
+use crate::settings::{ProxySettings, Settings};
 use crate::error::{Error, Result};
 use crate::names;
 use crate::probe::{self, ProbeResult, apply_headers};
@@ -84,13 +88,202 @@ pub struct Engine {
 
 struct Inner {
     db: Db,
-    client: Client,
+    /// Rebuilt when proxy settings change; running downloads keep their old one.
+    client: std::sync::RwLock<Client>,
     cfg: Mutex<EngineConfig>,
+    settings: Mutex<Settings>,
     default_dir: PathBuf,
     events: broadcast::Sender<Event>,
     tasks: Mutex<HashMap<i64, Task>>,
     headers: Mutex<HashMap<i64, RequestHeaders>>,
     next_task: AtomicU64,
+    /// Total speed cap across every download.
+    global_limit: Arc<RateLimiter>,
+    /// Per-download caps, so changing one applies to a running download at once.
+    limits: Mutex<HashMap<i64, Arc<RateLimiter>>>,
+    creds: std::sync::RwLock<Arc<dyn Credentials>>,
+    /// Queues that are running now.
+    queue_runs: Mutex<HashMap<i64, QueueRun>>,
+}
+
+#[derive(Default)]
+struct QueueRun {
+    started_by_schedule: bool,
+    /// download id -> (retries used, last failure)
+    retries: HashMap<i64, (u32, Instant)>,
+    /// Downloads the user paused while the queue ran: left alone.
+    skip: std::collections::HashSet<i64>,
+}
+
+fn start_queue_inner(inner: &Arc<Inner>, id: i64, by_schedule: bool) -> Result<()> {
+    inner.db.queue(id)?; // exists?
+    inner.db.set_queue_running(id, true)?;
+    lock(&inner.queue_runs).insert(id, QueueRun { started_by_schedule: by_schedule, ..Default::default() });
+    let _ = inner.events.send(Event::Queue { id, running: true });
+    pump(inner, id);
+    Ok(())
+}
+
+/// Start downloads from a running queue until `files_at_once` are running; finish the queue
+/// when nothing is left to do.
+fn pump(inner: &Arc<Inner>, qid: i64) {
+    let Ok(q) = inner.db.queue(qid) else { return };
+    if !q.is_running {
+        return;
+    }
+    let mut runs = lock(&inner.queue_runs);
+    let run = runs.entry(qid).or_default();
+    let delay = Duration::from_secs(q.retry_delay_s as u64);
+    let mut active = 0u32;
+    let mut candidates = vec![];
+    let mut next_retry: Option<Duration> = None;
+    for id in &q.item_ids {
+        let Ok(d) = inner.db.download(*id) else { continue };
+        if lock(&inner.tasks).contains_key(id) {
+            active += 1;
+            continue;
+        }
+        if run.skip.contains(id) {
+            continue;
+        }
+        match d.status {
+            Status::Queued | Status::Paused | Status::Connecting | Status::Downloading => candidates.push(*id),
+            Status::Error => {
+                let (used, at) = run.retries.get(id).copied().unwrap_or((0, Instant::now() - delay));
+                if q.max_retries.is_some_and(|m| used >= m) {
+                    continue; // out of retries: stays failed
+                }
+                let since = at.elapsed();
+                if since >= delay {
+                    candidates.push(*id);
+                } else {
+                    let left = delay - since;
+                    next_retry = Some(next_retry.map_or(left, |n| n.min(left)));
+                }
+            }
+            Status::Done => {}
+        }
+    }
+    let mut started = 0;
+    for id in candidates {
+        if active + started >= q.files_at_once {
+            break;
+        }
+        if inner.db.download(id).map(|d| d.status == Status::Error).unwrap_or(false) {
+            let e = run.retries.entry(id).or_insert((0, Instant::now()));
+            e.0 += 1;
+        }
+        if start_inner(inner, id).is_ok() {
+            started += 1;
+        }
+    }
+    if active + started == 0 {
+        match next_retry {
+            Some(wait) => {
+                // only failed files left, waiting for their retry delay
+                let inner2 = inner.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(wait + Duration::from_millis(20)).await;
+                    pump(&inner2, qid);
+                });
+            }
+            None => {
+                runs.remove(&qid);
+                drop(runs);
+                let _ = inner.db.set_queue_running(qid, false);
+                let (when_done, program_path) = q.schedule.map(|s| (s.when_done, s.program_path)).unwrap_or(("nothing".into(), None));
+                let _ = inner.events.send(Event::Queue { id: qid, running: false });
+                let _ = inner.events.send(Event::QueueFinished { id: qid, name: q.name, when_done, program_path });
+            }
+        }
+    }
+}
+
+/// After a download's task ends: let its queue (if running) move on.
+fn on_task_end(inner: &Arc<Inner>, id: i64, status: Status) {
+    let Ok(Some(qid)) = inner.db.queue_of(id) else { return };
+    if status == Status::Error {
+        if let Some(run) = lock(&inner.queue_runs).get_mut(&qid) {
+            let e = run.retries.entry(id).or_insert((0, Instant::now()));
+            e.1 = Instant::now();
+        }
+    }
+    let inner = inner.clone();
+    tokio::spawn(async move { pump(&inner, qid) });
+}
+
+fn start_inner(inner: &Arc<Inner>, id: i64) -> Result<()> {
+    let d = inner.db.download(id)?;
+    if d.status == Status::Done {
+        return Ok(());
+    }
+    let mut tasks = lock(&inner.tasks);
+    if tasks.contains_key(&id) {
+        return Ok(());
+    }
+    let generation = inner.next_task.fetch_add(1, Ordering::Relaxed);
+    let cancel = CancellationToken::new();
+    let inner2 = inner.clone();
+    let c2 = cancel.clone();
+    let handle = tokio::spawn(async move { run_task(inner2, id, generation, c2).await });
+    tasks.insert(id, Task { generation, cancel, handle });
+    Ok(())
+}
+
+impl Inner {
+    fn client(&self) -> Client {
+        self.client.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    fn default_dir(&self) -> PathBuf {
+        lock(&self.settings).default_dir.clone().filter(|d| !d.trim().is_empty()).map(PathBuf::from).unwrap_or_else(|| self.default_dir.clone())
+    }
+
+    /// Add a saved site login (from the credential store) if one matches and the request
+    /// doesn't already carry one.
+    fn with_login(&self, url: &str, h: &RequestHeaders) -> RequestHeaders {
+        let mut h = h.clone();
+        if h.auth.is_none() {
+            if let Ok(logins) = self.db.site_logins() {
+                if let Some(l) = logins.iter().find(|l| l.matches(url)) {
+                    let creds = self.creds.read().unwrap_or_else(|e| e.into_inner()).clone();
+                    h.auth = Some((l.username.clone(), creds.get(&l.credential_key).unwrap_or_default()));
+                }
+            }
+        }
+        h
+    }
+
+    fn limiter_for(&self, id: i64) -> Arc<RateLimiter> {
+        let bps = self.db.speed_limit_of(id).ok().flatten().unwrap_or(0);
+        let mut m = lock(&self.limits);
+        let l = m.entry(id).or_insert_with(|| Arc::new(RateLimiter::new(bps))).clone();
+        l.set_rate(bps);
+        l
+    }
+}
+
+fn build_client(cfg: &EngineConfig, proxy: &ProxySettings, creds: &dyn Credentials) -> Result<Client> {
+    let mut b = Client::builder()
+        .http1_only() // several h2 streams share one TCP connection, so they don't add speed
+        .connect_timeout(Duration::from_secs(15))
+        .read_timeout(Duration::from_secs(30))
+        .user_agent(cfg.user_agent.clone());
+    match proxy.mode.as_str() {
+        "none" => b = b.no_proxy(),
+        "manual" => {
+            let addr = proxy.address.as_deref().map(str::trim).filter(|a| !a.is_empty()).ok_or_else(|| Error::Other("enter the proxy address".into()))?;
+            let url = if addr.contains("://") { addr.to_string() } else { format!("http://{addr}") };
+            let mut p = reqwest::Proxy::all(&url).map_err(|e| Error::Other(format!("proxy address: {e}")))?;
+            if let Some(user) = proxy.username.as_deref().filter(|u| !u.is_empty()) {
+                p = p.basic_auth(user, &creds.get(crate::settings::PROXY_SECRET).unwrap_or_default());
+            }
+            p = p.no_proxy(reqwest::NoProxy::from_string(&proxy.bypass.join(",")));
+            b = b.proxy(p);
+        }
+        _ => {} // "system": reqwest reads the Windows proxy settings
+    }
+    Ok(b.build()?)
 }
 
 struct Task {
@@ -119,26 +312,143 @@ impl Engine {
         Self::with_db(Db::open(db_path)?, default_dir, cfg)
     }
 
+    /// The engine starts with `cfg` and default settings. Call [`Engine::apply_saved_settings`]
+    /// to use what the user saved (the app does; tests usually don't).
     pub fn with_db(db: Db, default_dir: PathBuf, cfg: EngineConfig) -> Result<Engine> {
-        let client = Client::builder()
-            .http1_only() // several h2 streams share one TCP connection, so they don't add speed
-            .connect_timeout(Duration::from_secs(15))
-            .read_timeout(Duration::from_secs(30))
-            .user_agent(cfg.user_agent.clone())
-            .build()?;
+        let creds: Arc<dyn Credentials> = Arc::new(MemoryCredentials::default());
+        let client = build_client(&cfg, &ProxySettings::default(), creds.as_ref())?;
         let (events, _) = broadcast::channel(1024);
         Ok(Engine {
             inner: Arc::new(Inner {
                 db,
-                client,
+                client: std::sync::RwLock::new(client),
                 cfg: Mutex::new(cfg),
+                settings: Mutex::new(Settings::default()),
                 default_dir,
                 events,
                 tasks: Mutex::new(HashMap::new()),
                 headers: Mutex::new(HashMap::new()),
                 next_task: AtomicU64::new(1),
+                global_limit: Arc::new(RateLimiter::new(0)),
+                limits: Mutex::new(HashMap::new()),
+                creds: std::sync::RwLock::new(creds),
+                queue_runs: Mutex::new(HashMap::new()),
             }),
         })
+    }
+
+    /// Where passwords come from (Windows Credential Manager in the app).
+    pub fn set_credentials(&self, creds: Arc<dyn Credentials>) {
+        *self.inner.creds.write().unwrap_or_else(|e| e.into_inner()) = creds;
+    }
+
+    pub fn credentials(&self) -> Arc<dyn Credentials> {
+        self.inner.creds.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub fn settings(&self) -> Settings {
+        lock(&self.inner.settings).clone()
+    }
+
+    /// Load the saved settings and apply them.
+    pub fn apply_saved_settings(&self) -> Result<Settings> {
+        let s = self.inner.db.load_settings()?;
+        self.apply(s.clone())?;
+        Ok(s)
+    }
+
+    /// Save and apply new settings. A bad proxy address is rejected before anything changes.
+    pub fn set_settings(&self, s: Settings) -> Result<Settings> {
+        let s = s.clamp();
+        self.apply(s.clone())?;
+        self.inner.db.save_settings(&s)?;
+        Ok(s)
+    }
+
+    fn apply(&self, s: Settings) -> Result<()> {
+        let mut cfg = lock(&self.inner.cfg).clone();
+        let client = build_client(&cfg, &s.proxy, self.credentials().as_ref())?;
+        cfg.max_connections = s.max_connections;
+        let delays = [5u64, 15, 30];
+        cfg.retry_delays = (0..s.retry_count as usize).map(|i| Duration::from_secs(delays[i.min(2)])).collect();
+        *lock(&self.inner.cfg) = cfg;
+        *self.inner.client.write().unwrap_or_else(|e| e.into_inner()) = client;
+        self.inner.global_limit.set_rate(s.speed_limit_bps());
+        *lock(&self.inner.settings) = s;
+        Ok(())
+    }
+
+    /// Per-download speed cap in KB/s (None = no cap). Applies at once if it's running.
+    pub fn set_speed_limit(&self, id: i64, kbps: Option<u64>) -> Result<()> {
+        let bps = kbps.filter(|k| *k > 0).map(|k| k * 1024);
+        self.inner.db.set_speed_limit(id, bps)?;
+        if let Some(l) = lock(&self.inner.limits).get(&id) {
+            l.set_rate(bps.unwrap_or(0));
+        }
+        Ok(())
+    }
+
+    // ---- site logins (passwords go to the credential store)
+
+    pub fn site_logins(&self) -> Result<Vec<SiteLogin>> {
+        self.inner.db.site_logins()
+    }
+
+    pub fn save_site_login(&self, url_pattern: &str, username: &str, password: Option<&str>) -> Result<SiteLogin> {
+        if url_pattern.trim().is_empty() || username.trim().is_empty() {
+            return Err(Error::Other("enter a site and a user name".into()));
+        }
+        let l = self.inner.db.upsert_site_login(url_pattern, username.trim())?;
+        if let Some(p) = password {
+            self.credentials().set(&l.credential_key, p).map_err(Error::Other)?;
+        }
+        Ok(l)
+    }
+
+    pub fn delete_site_login(&self, id: i64) -> Result<()> {
+        if let Some(key) = self.inner.db.delete_site_login(id)? {
+            let _ = self.credentials().delete(&key);
+        }
+        Ok(())
+    }
+
+    /// The proxy password, kept in the credential store.
+    pub fn set_proxy_password(&self, password: Option<&str>) -> Result<()> {
+        let c = self.credentials();
+        match password {
+            Some(p) => c.set(crate::settings::PROXY_SECRET, p).map_err(Error::Other)?,
+            None => c.delete(crate::settings::PROXY_SECRET).map_err(Error::Other)?,
+        }
+        self.apply(self.settings())
+    }
+
+    /// Point a download at a new link (S06 "Refresh link"), keeping its progress. Refused if
+    /// the new link is clearly a different file (other size or version tag).
+    pub async fn refresh_url(&self, id: i64, new_url: &str) -> Result<Download> {
+        let new_url = new_url.trim();
+        url::Url::parse(new_url).map_err(|e| Error::Other(format!("not a valid link: {e}")))?;
+        let was_running = self.is_running(id);
+        self.pause(id).await?;
+        let d = self.inner.db.download(id)?;
+        let h = self.inner.with_login(new_url, &lock(&self.inner.headers).get(&id).cloned().unwrap_or_default());
+        let p = probe::probe(&self.inner.client(), new_url, &h).await?;
+        if d.size_bytes.is_some() && p.size.is_some() && d.size_bytes != p.size {
+            return Err(Error::Other(format!(
+                "the new link is a different file ({} bytes, this download is {} bytes)",
+                p.size.unwrap_or(0),
+                d.size_bytes.unwrap_or(0)
+            )));
+        }
+        if let (Some(a), Some(b)) = (&d.etag, &p.etag) {
+            if a != b {
+                return Err(Error::Other("the new link is a different version of the file".into()));
+            }
+        }
+        self.inner.db.set_url(id, new_url, Some(&p.final_url))?;
+        if was_running {
+            self.start(id)?;
+        }
+        self.inner.db.download(id)
     }
 
     pub fn db(&self) -> &Db {
@@ -174,7 +484,7 @@ impl Engine {
     }
 
     pub async fn probe(&self, url: &str, headers: &RequestHeaders) -> Result<ProbeResult> {
-        probe::probe(&self.inner.client, url, headers).await
+        probe::probe(&self.inner.client(), url, &self.inner.with_login(url, headers)).await
     }
 
     /// Probe the URL, add it to the list, and start it if asked.
@@ -192,10 +502,10 @@ impl Engine {
             (Some(d), _) => PathBuf::from(d),
             (None, Some(c)) => match &c.save_dir {
                 Some(d) => PathBuf::from(d),
-                None if c.name == "General" => self.inner.default_dir.clone(),
-                None => self.inner.default_dir.join(&c.name),
+                None if c.name == "General" => self.inner.default_dir(),
+                None => self.inner.default_dir().join(&c.name),
             },
-            (None, None) => self.inner.default_dir.clone(),
+            (None, None) => self.inner.default_dir(),
         };
         let id = db.insert_download(&NewDownload {
             url,
@@ -225,25 +535,26 @@ impl Engine {
 
     /// Start or resume a download. Does nothing if it's already running or done.
     pub fn start(&self, id: i64) -> Result<()> {
-        let d = self.inner.db.download(id)?;
-        if d.status == Status::Done {
-            return Ok(());
+        if let Ok(Some(q)) = self.inner.db.queue_of(id) {
+            if let Some(run) = lock(&self.inner.queue_runs).get_mut(&q) {
+                run.skip.remove(&id); // the user wants it again
+            }
         }
-        let mut tasks = lock(&self.inner.tasks);
-        if tasks.contains_key(&id) {
-            return Ok(());
-        }
-        let generation = self.inner.next_task.fetch_add(1, Ordering::Relaxed);
-        let cancel = CancellationToken::new();
-        let inner = self.inner.clone();
-        let c2 = cancel.clone();
-        let handle = tokio::spawn(async move { run_task(inner, id, generation, c2).await });
-        tasks.insert(id, Task { generation, cancel, handle });
-        Ok(())
+        start_inner(&self.inner, id)
     }
 
-    /// Pause and wait until progress is saved.
+    /// Pause and wait until progress is saved. A running queue won't restart a download
+    /// you paused yourself.
     pub async fn pause(&self, id: i64) -> Result<()> {
+        if let Ok(Some(q)) = self.inner.db.queue_of(id) {
+            if let Some(run) = lock(&self.inner.queue_runs).get_mut(&q) {
+                run.skip.insert(id);
+            }
+        }
+        self.pause_inner(id).await
+    }
+
+    async fn pause_inner(&self, id: i64) -> Result<()> {
         let task = lock(&self.inner.tasks).remove(&id);
         match task {
             Some(t) => {
@@ -308,6 +619,122 @@ impl Engine {
         }
     }
 
+    // ---------------------------------------------------------------- queues (S08)
+
+    pub fn queues(&self) -> Result<Vec<Queue>> {
+        self.inner.db.queues()
+    }
+
+    pub fn create_queue(&self, name: &str) -> Result<Queue> {
+        let id = self.inner.db.create_queue(name)?;
+        self.inner.db.queue(id)
+    }
+
+    pub fn update_queue(&self, id: i64, patch: &QueuePatch) -> Result<Queue> {
+        self.inner.db.update_queue(id, patch)?;
+        pump(&self.inner, id); // "files at once" may have gone up
+        self.inner.db.queue(id)
+    }
+
+    pub async fn delete_queue(&self, id: i64) -> Result<()> {
+        self.stop_queue(id).await?;
+        self.inner.db.delete_queue(id)
+    }
+
+    pub fn queue_add(&self, queue_id: i64, ids: &[i64]) -> Result<()> {
+        self.inner.db.queue_add(queue_id, ids)?;
+        pump(&self.inner, queue_id);
+        Ok(())
+    }
+
+    pub fn queue_remove(&self, ids: &[i64]) -> Result<()> {
+        self.inner.db.queue_remove(ids)
+    }
+
+    pub fn queue_reorder(&self, queue_id: i64, ordered: &[i64]) -> Result<()> {
+        self.inner.db.queue_reorder(queue_id, ordered)
+    }
+
+    pub fn set_schedule(&self, queue_id: i64, s: Option<&Schedule>) -> Result<Queue> {
+        if let Some(s) = s {
+            for t in [&s.start_time, &s.stop_time].into_iter().flatten() {
+                if crate::schedule::parse_hm(t).is_none() {
+                    return Err(Error::Other(format!("\"{t}\" isn't a time like 02:00")));
+                }
+            }
+            if s.when_done == "run_program" && s.program_path.as_deref().unwrap_or("").trim().is_empty() {
+                return Err(Error::Other("choose the program to run when the queue is done".into()));
+            }
+        }
+        self.inner.db.set_schedule(queue_id, s)?;
+        self.inner.db.queue(queue_id)
+    }
+
+    /// Start a queue: keeps `files_at_once` of its downloads running until all are done.
+    pub fn start_queue(&self, id: i64) -> Result<()> {
+        start_queue_inner(&self.inner, id, false)
+    }
+
+    /// Stop a queue and pause its running downloads.
+    pub async fn stop_queue(&self, id: i64) -> Result<()> {
+        lock(&self.inner.queue_runs).remove(&id);
+        self.inner.db.set_queue_running(id, false)?;
+        let _ = self.inner.events.send(Event::Queue { id, running: false });
+        for item in self.inner.db.queue(id)?.item_ids {
+            if self.is_running(item) {
+                self.pause_inner(item).await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// At startup: keep running the queues that were running when the app closed.
+    pub fn resume_queues(&self) -> Result<()> {
+        for q in self.inner.db.queues()?.into_iter().filter(|q| q.is_running) {
+            lock(&self.inner.queue_runs).entry(q.id).or_default();
+            pump(&self.inner, q.id);
+        }
+        Ok(())
+    }
+
+    /// Check every schedule once a `every`, for the life of the runtime.
+    pub fn start_scheduler(&self, every: Duration) {
+        let engine = self.clone();
+        tokio::spawn(async move {
+            loop {
+                engine.scheduler_tick(chrono::Local::now().naive_local());
+                tokio::time::sleep(every).await;
+            }
+        });
+    }
+
+    /// One scheduler pass at local time `now`. Public so tests can choose the time.
+    pub fn scheduler_tick(&self, now: chrono::NaiveDateTime) {
+        let Ok(queues) = self.inner.db.queues() else { return };
+        for q in queues {
+            let Some(s) = &q.schedule else { continue };
+            let last = s.last_run_at.and_then(|ms| chrono::DateTime::from_timestamp_millis(ms)).map(|t| t.with_timezone(&chrono::Local).naive_local());
+            let by_schedule = lock(&self.inner.queue_runs).get(&q.id).is_some_and(|r| r.started_by_schedule);
+            match crate::schedule::decide(s, now, last, by_schedule) {
+                crate::schedule::Due::Start => {
+                    let at = now.and_local_timezone(chrono::Local).single().map(|t| t.timestamp_millis()).unwrap_or_else(now_ms);
+                    let _ = self.inner.db.mark_schedule_ran(q.id, at);
+                    if !q.is_running {
+                        let _ = start_queue_inner(&self.inner, q.id, true);
+                    }
+                }
+                crate::schedule::Due::Stop => {
+                    let engine = self.clone();
+                    let id = q.id;
+                    tokio::spawn(async move {
+                        let _ = engine.stop_queue(id).await;
+                    });
+                }
+                crate::schedule::Due::Nothing => {}
+            }
+        }
+    }
+
     fn emit_state(&self, id: i64, status: Status, error: Option<String>) {
         let _ = self.inner.events.send(Event::State { id, status, error });
     }
@@ -351,10 +778,14 @@ async fn run_task(inner: Arc<Inner>, id: i64, generation: u64, cancel: Cancellat
         }
     };
     let _ = inner.events.send(Event::State { id, status, error });
-    let mut tasks = lock(&inner.tasks);
-    if tasks.get(&id).is_some_and(|t| t.generation == generation) {
-        tasks.remove(&id);
+    {
+        let mut tasks = lock(&inner.tasks);
+        if tasks.get(&id).is_some_and(|t| t.generation == generation) {
+            tasks.remove(&id);
+        }
     }
+    lock(&inner.limits).remove(&id);
+    on_task_end(&inner, id, status);
 }
 
 async fn run(inner: &Arc<Inner>, id: i64, cancel: &CancellationToken) -> Result<Outcome> {
@@ -366,11 +797,13 @@ async fn run(inner: &Arc<Inner>, id: i64, cancel: &CancellationToken) -> Result<
     let h = lock(&inner.headers).get(&id).cloned().unwrap_or_else(|| RequestHeaders {
         referrer: d.referrer.clone(),
         user_agent: d.user_agent.clone(),
-        cookies: None,
+        ..Default::default()
     });
+    let h = inner.with_login(&d.url, &h);
+    let client = inner.client(); // one client for the whole job, even if proxy settings change
 
     let p = tokio::select! {
-        r = probe::probe(&inner.client, &d.url, &h) => r?,
+        r = probe::probe(&client, &d.url, &h) => r?,
         _ = cancel.cancelled() => return Ok(Outcome::Paused),
     };
 
@@ -405,8 +838,22 @@ async fn run(inner: &Arc<Inner>, id: i64, cancel: &CancellationToken) -> Result<
     }
 
     let cfg = lock(&inner.cfg).clone();
-    let connections = d.max_connections.unwrap_or(cfg.max_connections).clamp(1, 32);
-    let job = Job { inner: inner.clone(), id, url: p.final_url.clone(), headers: h, temp: temp.clone(), cfg, connections };
+    let mut connections = d.max_connections.unwrap_or(cfg.max_connections).clamp(1, 32);
+    let host = url::Url::parse(&p.final_url).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default();
+    if let Some(cap) = lock(&inner.settings).server_limit_for(&host) {
+        connections = connections.min(cap); // Options > Connection > per-server limits
+    }
+    let job = Job {
+        inner: inner.clone(),
+        id,
+        url: p.final_url.clone(),
+        headers: h,
+        temp: temp.clone(),
+        cfg,
+        connections,
+        client,
+        limit: inner.limiter_for(id),
+    };
 
     let transfer = match p.size {
         Some(size) if p.resumable && size > 0 => match segmented(&job, size, cancel).await {
@@ -456,6 +903,16 @@ struct Job {
     temp: PathBuf,
     cfg: EngineConfig,
     connections: u32,
+    client: Client,
+    /// This download's own speed cap (rate 0 = none); the global one is in `inner`.
+    limit: Arc<RateLimiter>,
+}
+
+impl Job {
+    async fn throttle(&self, n: usize) {
+        self.inner.global_limit.take(n).await;
+        self.limit.take(n).await;
+    }
 }
 
 impl Job {
@@ -551,7 +1008,8 @@ async fn segmented(job: &Job, size: u64, cancel: &CancellationToken) -> Result<T
     for _ in 0..job.connections {
         let w = Worker {
             shared: shared.clone(),
-            client: job.inner.client.clone(),
+            client: job.client.clone(),
+            limit: job.limit.clone(),
             url: job.url.clone(),
             headers: job.headers.clone(),
             work: work.clone(),
@@ -634,6 +1092,7 @@ fn emit_progress(job: &Job, shared: &Arc<Mutex<Shared>>, size: u64, meter: &mut 
 struct Worker {
     shared: Arc<Mutex<Shared>>,
     client: Client,
+    limit: Arc<RateLimiter>,
     url: String,
     headers: RequestHeaders,
     work: CancellationToken,
@@ -752,6 +1211,9 @@ impl Worker {
                 }
                 Some(Err(e)) => return Err(e.into()),
                 Some(Ok(chunk)) => {
+                    // speed limits: the global one shared by every connection, then this file's
+                    self.inner.global_limit.take(chunk.len()).await;
+                    self.limit.take(chunk.len()).await;
                     let mut guard = lock(&self.shared);
                     let Shared { slots, file, .. } = &mut *guard;
                     let Some(i) = slots.iter().position(|s| s.seg.id == seg_id) else { return Ok(()) };
@@ -786,7 +1248,7 @@ impl Worker {
 
 async fn single(job: &Job, size: Option<u64>, cancel: &CancellationToken) -> Result<Transfer> {
     let db = &job.inner.db;
-    let rb = apply_headers(job.inner.client.get(&job.url), &job.headers);
+    let rb = apply_headers(job.client.get(&job.url), &job.headers);
     let resp = tokio::select! {
         r = rb.send() => r?,
         _ = cancel.cancelled() => return Ok(Transfer::Paused),
@@ -816,6 +1278,7 @@ async fn single(job: &Job, size: Option<u64>, cancel: &CancellationToken) -> Res
             None => break,
             Some(Err(e)) => return Err(e.into()),
             Some(Ok(chunk)) => {
+                job.throttle(chunk.len()).await;
                 out.write_all(&chunk)?;
                 downloaded += chunk.len() as u64;
             }
