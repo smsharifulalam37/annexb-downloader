@@ -314,7 +314,11 @@ function fakeApi(): Api {
     async pickFolder() { return "C:\\Users\\you\\Downloads\\Picked"; },
     async pickProgram() { return "C:\\Tools\\after-downloads.bat"; },
     async onSettings(cb) { settingsListeners.add(cb); return () => settingsListeners.delete(cb); },
-    async onWhenDone() { return () => {}; },
+    // preview only: window.__dmFakeWhenDone({ queue, action, program }) shows the countdown
+    async onWhenDone(cb) {
+      (window as unknown as { __dmFakeWhenDone?: typeof cb }).__dmFakeWhenDone = cb;
+      return () => {};
+    },
   };
 }
 

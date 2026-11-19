@@ -27,3 +27,22 @@ Hands downloads to the desktop app. Plain Manifest V3 JavaScript, no build step.
 ## Test
 
 `node scripts/e2e-browser.mjs` runs the whole hand-off in Edge with a throwaway profile.
+
+## Ctrl and Alt
+
+- **Ctrl+click** a link: always hand it to the app, even a file type that isn't on the list
+  or a site you switched off.
+- **Alt+click** a link: leave it to the browser (Chrome and Edge download it directly).
+
+A small content script (`content.js`) only notes which key was held on a link click.
+
+## Firefox
+
+```
+node scripts/build-firefox.mjs
+```
+
+builds `dist/extension-firefox`. In Firefox: `about:debugging` > This Firefox > Load
+Temporary Add-on > pick its `manifest.json`. The app registers its native host for Firefox
+too (add-on ID `download-manager@app.dm.desktop`). Not tested yet: Firefox isn't installed
+on the development PC.

@@ -1,7 +1,7 @@
 // S06 Properties: details of one download, refresh an expired link, per-file speed limit.
 
 import { RefreshCw } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Api } from "../api";
 import { bytes, when } from "../format";
 import type { Download } from "../types";
@@ -14,6 +14,14 @@ export function PropertiesDialog({ api, d, onClose }: { api: Api; d: Download; o
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [limitOn, setLimitOn] = useState(d.speedLimitBps != null);
   const [kbps, setKbps] = useState(d.speedLimitBps ? Math.round(d.speedLimitBps / 1024) : 512);
+
+  // the list may hold an older copy: read the current limit
+  useEffect(() => {
+    api.get(d.id).then(({ download }) => {
+      setLimitOn(download.speedLimitBps != null);
+      if (download.speedLimitBps) setKbps(Math.round(download.speedLimitBps / 1024));
+    }).catch(() => {});
+  }, [api, d.id]);
 
   async function refresh() {
     setRefreshing(true);
@@ -45,7 +53,7 @@ export function PropertiesDialog({ api, d, onClose }: { api: Api; d: Download; o
           <StatusLabel status={d.status} />
         </div>
         <div>
-          {row("Size", d.sizeBytes == null ? "Unknown" : `${bytes(d.sizeBytes)} (${d.sizeBytes.toLocaleString()} bytes)`)}
+          {row("Size", d.sizeBytes == null ? "Unknown" : `${bytes(d.sizeBytes)} (${Math.round(d.sizeBytes).toLocaleString()} bytes)`)}
           {row("Downloaded", bytes(d.downloadedBytes))}
           {row("Saved in", d.saveDir)}
           {row("Added", `${when(d.addedAt)} · from ${d.source}`)}

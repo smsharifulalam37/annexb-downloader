@@ -11,7 +11,8 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, existsSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
+import { readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
@@ -163,7 +164,7 @@ try {
   log("clicked a download link in the browser");
 
   // 5. the catch window opens in the app; press Start
-  const catchTarget = await waitFor(async () => (await appTargets()).find((t) => t.type === "page" && t.id !== mainTarget.id), "the catch window", 25000)
+  const catchTarget = await waitFor(async () => (await appTargets()).find((t) => t.type === "page" && t.title === "New download"), "the catch window", 25000)
     .catch(async (e) => {
       console.log("  -- diagnostics --");
       console.log("  server requests:", serverLog.filter((l) => !l.startsWith("serving")));
@@ -202,6 +203,18 @@ try {
   check(sha(path) === sha(src), "file is byte-for-byte identical", path);
   check(/\\Compressed$/.test(done.saveDir), "sorted into the Compressed folder", done.saveDir);
 
+  // 6b. the "Download complete" window (S05) appears; close it
+  const doneWin = await waitFor(async () => (await appTargets()).find((t) => t.type === "page" && t.title === "Download complete"), "the Download complete window", 10000).catch(() => null);
+  check(!!doneWin, "Download complete window appeared");
+  if (doneWin) {
+    const w = await cdp(doneWin.webSocketDebuggerUrl);
+    const txt = await w.evaluate("document.body.innerText");
+    check(txt.includes(FILE), "it names the file");
+    await w.evaluate(`[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Close").click()`).catch(() => {});
+    w.close();
+    await waitFor(async () => !(await appTargets()).some((t) => t.title === "Download complete"), "the window to close", 5000);
+  }
+
   // 7. the request carried the browser's cookie and referrer handling; ranges were used
   const gets = serverLog.filter((l) => l.startsWith("GET"));
   check(gets.some((l) => l.includes("cookie=session=e2e-123") && l.includes("range=bytes=")), "engine sent the browser's cookie on ranged requests", `${gets.length} requests`);
@@ -227,8 +240,61 @@ try {
   }, "3 batch downloads in the list");
   check(added.every((d) => d.status === "queued" && d.source === "batch"), "batch links added as 'download later'");
 
+  // 11/12. Ctrl and Alt + click. The content script sees the modified click (here the page
+  // stops the click itself, since a scripted Alt/Ctrl-click doesn't start a download); then a
+  // plain click on the same link starts it, as the browser would have.
+  const modClick = async (href, mods) => {
+    await tab.evaluate(`(() => {
+      const a = document.createElement("a"); a.href = ${JSON.stringify(href)}; a.textContent = "x"; document.body.append(a);
+      a.addEventListener("click", (e) => { if (e.altKey || e.ctrlKey) e.preventDefault(); });
+      a.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ${mods} }));
+      window.__last = a;
+    })()`, true);
+    const seen = await waitFor(async () => {
+      const { overrides = {} } = await ext.evaluate("chrome.storage.session.get('overrides')");
+      return overrides[href]?.mode ?? null;
+    }, "the content script to report the click", 5000).catch(() => null);
+    await tab.evaluate("window.__last.click()", true);
+    return seen;
+  };
+  // The browser saves into the Downloads folder (Edge doesn't list these in downloads.search
+  // for this profile), so look there for its copies, and delete them afterwards.
+  const dlRoot = join(homedir(), "Downloads");
+  const rootFiles = () => new Set(readdirSync(dlRoot).filter((n) => n.startsWith("e2e-")));
+  const newRootFiles = (before) => [...rootFiles()].filter((n) => !before.has(n));
+  const rootBefore = rootFiles();
+  const altSeen = await modClick(`http://127.0.0.1:${SERVER_PORT}/files/e2e-alt.zip`, "altKey: true");
+  check(altSeen === "skip", "content script reports Alt+click", String(altSeen));
+  const altSaved = await waitFor(() => { const n = newRootFiles(rootBefore); return n.length ? n : null; }, "the browser to save the Alt+click file", 15000).catch(() => []);
+  const altCatch = (await appTargets()).some((t) => t.title === "New download");
+  const altItems = altSaved;
+  if (!check(!altCatch && altSaved.length === 1, "Alt+click leaves a listed type (.zip) to the browser (it saved it itself)", altSaved.join(", "))) {
+    console.log("  -- diagnostics --");
+    console.log("  requests:", serverLog.filter((l) => l.includes("e2e-alt")));
+    console.log("  hand-offs:", JSON.stringify(await ext.evaluate("__dm.recent.map(r => [r.url, r.reply.type])")));
+    console.log("  browser downloads:", JSON.stringify(await ext.evaluate("chrome.downloads.search({}).then(l => l.map(d => [d.url, d.state, d.error, d.filename]))")));
+  }
+  for (const n of altItems) rmSync(join(dlRoot, n), { force: true });
+
+  const plain = await ext.evaluate(`__dm.shouldCatch({ url: "http://127.0.0.1/files/x.dat", state: "in_progress" }, { enabled: true, disabledSites: [], catchExtensions: ["zip"] })`);
+  check(plain === false, ".dat isn't caught normally");
+  const ctrlSeen = await modClick(`http://127.0.0.1:${SERVER_PORT}/files/e2e-ctrl.dat`, "ctrlKey: true");
+  check(ctrlSeen === "force", "content script reports Ctrl+click", String(ctrlSeen));
+  const ctrlWin = await waitFor(async () => (await appTargets()).find((t) => t.type === "page" && t.title === "New download"), "a catch window after Ctrl+click", 15000).catch(() => null);
+  check(!!ctrlWin, "Ctrl+click hands a type that isn't listed (.dat) to the app");
+  if (ctrlWin) {
+    const w = await cdp(ctrlWin.webSocketDebuggerUrl);
+    await waitFor(() => w.evaluate(`!![...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Cancel")`), "the Cancel button", 10000).catch(() => {});
+    await w.evaluate(`[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Cancel").click()`).catch(() => {});
+    w.close();
+  }
+  await sleep(3000);
+  const ctrlLeft = newRootFiles(rootFiles() && rootBefore).filter((n) => !altItems.includes(n));
+  check(ctrlLeft.length === 0, "the browser didn't keep its own copy of the Ctrl+click download", ctrlLeft.join(", "));
+  for (const n of ctrlLeft) rmSync(join(dlRoot, n), { force: true });
+
   // clean up what the test added
-  const mine = (await invoke("list_downloads")).filter((d) => d.url.includes(`:${SERVER_PORT}/files/e2e-sample`));
+  const mine = (await invoke("list_downloads")).filter((d) => d.url.includes(`:${SERVER_PORT}/files/e2e-`));
   await invoke("delete_downloads", { ids: mine.map((d) => d.id), deleteFiles: true });
   check(!existsSync(path), "test download deleted again");
   ext.close(); tab.close(); win.close();
@@ -239,8 +305,9 @@ try {
   // remove whatever this run added, even after a failure
   try {
     const invoke = (cmd, args = {}) => appMain.evaluate(`window.__TAURI_INTERNALS__.invoke(${JSON.stringify(cmd)}, ${JSON.stringify(args)})`);
-    const mine = (await invoke("list_downloads")).filter((d) => d.url.includes(`:${SERVER_PORT}/files/e2e-sample`));
-    if (mine.length) await invoke("delete_downloads", { ids: mine.map((d) => d.id), deleteFiles: true });
+    const within = (p, ms) => Promise.race([p, sleep(ms).then(() => { throw new Error("cleanup timed out"); })]);
+    const mine = (await within(invoke("list_downloads"), 5000)).filter((d) => d.url.includes(`:${SERVER_PORT}/files/e2e-`));
+    if (mine.length) await within(invoke("delete_downloads", { ids: mine.map((d) => d.id), deleteFiles: true }), 10000);
   } catch { /* app already gone */ }
   appMain?.close();
   for (const c of children) {

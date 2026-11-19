@@ -123,12 +123,42 @@ function siteDisabled(s, ...urls) {
   });
 }
 
-async function shouldCatch(item, s) {
+// ---------------------------------------------------------------- Ctrl / Alt + click
+
+const OVERRIDE_MS = 15000;
+
+/** Remember "force" (Ctrl) or "skip" (Alt) for a link for a few seconds. Kept in session
+ *  storage so it survives the service worker being restarted between click and download. */
+async function setOverride(url, mode) {
+  const { overrides = {} } = await chrome.storage.session.get("overrides");
+  const now = Date.now();
+  for (const [k, v] of Object.entries(overrides)) if (now - v.at > OVERRIDE_MS) delete overrides[k];
+  overrides[url] = { mode, at: now };
+  await chrome.storage.session.set({ overrides });
+}
+
+async function takeOverride(...urls) {
+  const { overrides = {} } = await chrome.storage.session.get("overrides");
+  for (const u of urls.filter(Boolean)) {
+    const o = overrides[u];
+    if (o && Date.now() - o.at <= OVERRIDE_MS) {
+      delete overrides[u];
+      await chrome.storage.session.set({ overrides });
+      return o.mode;
+    }
+  }
+  return null;
+}
+
+/** override: "force" catches any file type, "skip" never catches. */
+async function shouldCatch(item, s, override = null) {
+  if (override === "skip") return false;
   if (!s.enabled || item.incognito) return false;
   if (item.byExtensionId === chrome.runtime.id) return false; // our own fallback re-download
   if (item.state !== "in_progress") return false;
   const url = item.finalUrl || item.url;
   if (!/^https?:/i.test(url)) return false; // blob:, data:, file: stay in the browser
+  if (override === "force") return true; // Ctrl+click: even a site switched off, any type
   if (siteDisabled(s, url, item.referrer)) return false;
   const ext = extOf(item.filename) || extOf(url);
   if (ext) return s.catchExtensions.includes(ext);
@@ -140,7 +170,8 @@ async function shouldCatch(item, s) {
 
 chrome.downloads.onCreated.addListener(async (item) => {
   const s = await settings();
-  if (!(await shouldCatch(item, s))) return;
+  const override = await takeOverride(item.url, item.finalUrl);
+  if (!(await shouldCatch(item, s, override))) return;
 
   // Hold it while the app decides, so nothing is downloaded twice.
   await chrome.downloads.pause(item.id).catch(() => {});
@@ -221,7 +252,10 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   (async () => {
-    if (msg?.cmd === "status") sendResponse({ ...(await status()), settings: await settings() });
+    if (msg?.cmd === "modifier" && msg.url) {
+      await setOverride(msg.url, msg.mode === "skip" ? "skip" : "force");
+      sendResponse({ ok: true });
+    } else if (msg?.cmd === "status") sendResponse({ ...(await status()), settings: await settings() });
     else if (msg?.cmd === "set") {
       await chrome.storage.local.set(msg.values);
       sendResponse({ ok: true, settings: await settings() });
@@ -231,4 +265,4 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
 });
 
 // Exposed for the end-to-end test page and the console.
-globalThis.__dm = { shouldCatch, extOf, settings, status, call, recent };
+globalThis.__dm = { shouldCatch, extOf, settings, status, call, recent, setOverride, takeOverride };
