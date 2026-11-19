@@ -168,13 +168,23 @@ async function shouldCatch(item, s, override = null) {
 
 // ---------------------------------------------------------------- catching downloads
 
+// A small or fast file can finish in the browser before our pause lands. Track each
+// download's state from change events (downloads.search isn't reliable in every browser).
+const finished = new Set();
+chrome.downloads.onChanged.addListener((d) => {
+  if (d.state?.current === "complete") finished.add(d.id);
+});
+
 chrome.downloads.onCreated.addListener(async (item) => {
   const s = await settings();
   const override = await takeOverride(item.url, item.finalUrl);
   if (!(await shouldCatch(item, s, override))) return;
 
   // Hold it while the app decides, so nothing is downloaded twice.
-  await chrome.downloads.pause(item.id).catch(() => {});
+  const steps = [];
+  const attempt = async (name, p) => { try { await p; steps.push(name); } catch (e) { steps.push(`${name} failed: ${e?.message ?? e}`); } };
+  await attempt("pause", chrome.downloads.pause(item.id));
+  if (item.state === "complete" || finished.has(item.id)) return; // the browser already has it
   const url = item.finalUrl || item.url;
   const reply = await call({
     type: "catch",
@@ -189,11 +199,18 @@ chrome.downloads.onCreated.addListener(async (item) => {
     incognito: false,
   });
 
-  recent.push({ at: Date.now(), url, reply });
+  const entry = { at: Date.now(), url, id: item.id, reply, steps };
+  recent.push(entry);
   if (recent.length > 20) recent.shift();
   if (reply.type === "accepted") {
-    await chrome.downloads.cancel(item.id).catch(() => {});
-    await chrome.downloads.erase({ id: item.id }).catch(() => {});
+    await attempt("cancel", chrome.downloads.cancel(item.id));
+    // It finished in the browser while the app was deciding: the app has it now, so remove
+    // the browser's copy instead of leaving a duplicate in the Downloads folder.
+    // the completion event can land just after our cancel: give it a moment
+    for (let i = 0; i < 10 && !finished.has(item.id); i++) await new Promise((r) => setTimeout(r, 100));
+    if (finished.has(item.id)) await attempt("removeFile", chrome.downloads.removeFile(item.id));
+    await attempt("erase", chrome.downloads.erase({ id: item.id }));
+    finished.delete(item.id);
   } else {
     // Declined, app missing, or an error: the browser carries on as if we weren't here.
     await chrome.downloads.resume(item.id).catch(() => {});

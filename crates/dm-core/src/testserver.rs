@@ -80,7 +80,9 @@ async fn handle(mut sock: TcpStream, file: &PathBuf, opts: &ServerOpts, stats: &
     let request_line = lines.next().unwrap_or("");
     let mut parts = request_line.split_whitespace();
     let method = parts.next().unwrap_or("").to_string();
-    let path = parts.next().unwrap_or("/").to_string();
+    let full_path = parts.next().unwrap_or("/").to_string();
+    // match on the path only: "/page.html?123" is still the page
+    let path = full_path.split('?').next().unwrap_or("/").to_string();
     let headers: Vec<(String, String)> = lines
         .take_while(|l| !l.is_empty())
         .filter_map(|l| l.split_once(':'))

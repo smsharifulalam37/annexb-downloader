@@ -89,7 +89,16 @@ export function AddUrlDialog({ api, categories, defaultDir, onClose }: { api: Ap
         </>
       }
     >
-      <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); if (ready) submit(true); }}>
+      <form className="flex flex-col gap-4"
+        onSubmit={(e) => { e.preventDefault(); if (ready) submit(true); }}
+        // Enter starts the download. The buttons sit in the dialog footer, outside this form, so the
+        // browser won't submit on Enter by itself when there's more than one field.
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT") {
+            e.preventDefault();
+            if (ready) submit(true);
+          }
+        }}>
         <Field label="Link" error={error} hint={!url ? "Paste a link to a file, starting with https://" : undefined}>
           {(id, d) => (
             <input id={id} aria-describedby={d} aria-invalid={!!error} data-autofocus value={url} spellCheck={false}

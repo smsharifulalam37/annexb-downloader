@@ -19,7 +19,7 @@ const root = resolve(import.meta.dirname, "..");
 const dbg = join(root, "target", "debug");
 const browserExe = process.argv[2] ?? "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
 const EXT_ID = "phmmcfldpfikmoefibaafjbldaefclme";
-const SERVER_PORT = 8799, BROWSER_PORT = 9322, APP_PORT = 9323;
+const SERVER_PORT = 8799, FAST_PORT = 8800, BROWSER_PORT = 9322, APP_PORT = 9323;
 const FILE = "e2e-sample.zip";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -86,6 +86,9 @@ function run(cmd, args, opts = {}) {
 }
 
 const profile = mkdtempSync(join(tmpdir(), "dm-e2e-profile-"));
+// files the browser itself saves land here; anything new named e2e-* is removed at the end
+const downloadsRoot = join(homedir(), "Downloads");
+const rootAtStart = new Set(readdirSync(downloadsRoot));
 let appMain;
 
 try {
@@ -98,10 +101,17 @@ try {
 
   // 1. test server with a 24 MB file, logging every request
   const src = join(root, "testdata", "e2e", FILE);
-  const server = run(join(dbg, "dm-testserver.exe"), [src, "--port", String(SERVER_PORT), "--make-mb", "24", "--log"]);
+  // Throttled like a real site (4 MB/s per connection), so the browser is still downloading
+  // when the extension pauses it. A second, unthrottled server with a 1 MB file covers the
+  // case where the browser finishes before the pause lands.
+  const server = run(join(dbg, "dm-testserver.exe"), [src, "--port", String(SERVER_PORT), "--make-mb", "24", "--rate-kbps", "4096", "--log"]);
+  const fastLog = [];
+  const fast = run(join(dbg, "dm-testserver.exe"), [join(root, "testdata", "e2e", "e2e-fast.bin"), "--port", String(FAST_PORT), "--make-mb", "1"]);
+  fast.stdout.on("data", (d) => fastLog.push(...d.toString().split(/\r?\n/).filter(Boolean)));
   const serverLog = [];
   server.stdout.on("data", (d) => serverLog.push(...d.toString().split(/\r?\n/).filter(Boolean)));
   await waitFor(() => serverLog.some((l) => l.startsWith("serving")), "the test server");
+  await waitFor(() => fastLog.some((l) => l.startsWith("serving")), "the fast test server");
   log("test server up");
 
   // 2. the app, in the background, with WebView2 remote debugging so we can press buttons.
@@ -220,6 +230,7 @@ try {
   check(gets.some((l) => l.includes("cookie=session=e2e-123") && l.includes("range=bytes=")), "engine sent the browser's cookie on ranged requests", `${gets.length} requests`);
   check(gets.filter((l) => l.includes("range=bytes=")).length >= 8, "used several connections");
 
+  console.log("  hand-off steps:", JSON.stringify(await ext.evaluate("__dm.recent.map(r => [r.id, r.reply.type, r.steps])")));
   // 8. the browser's own copy was cancelled and removed
   const items = await ext.evaluate(`chrome.downloads.search({}).then((l) => l.filter((d) => d.url.includes("${FILE}")).map((d) => d.state))`);
   check(items.length === 0, "browser's own download was cancelled and erased", JSON.stringify(items));
@@ -244,6 +255,10 @@ try {
   // stops the click itself, since a scripted Alt/Ctrl-click doesn't start a download); then a
   // plain click on the same link starts it, as the browser would have.
   const modClick = async (href, mods) => {
+    // a fresh page each time: browsers hold back several downloads from one page
+    // ("this site wants to download multiple files"), which would block the test
+    await tab.send("Page.navigate", { url: `http://127.0.0.1:${SERVER_PORT}/page.html?${Date.now()}` });
+    await waitFor(() => tab.evaluate("document.readyState === 'complete' && !!document.getElementById('dl')"), "the test page");
     await tab.evaluate(`(() => {
       const a = document.createElement("a"); a.href = ${JSON.stringify(href)}; a.textContent = "x"; document.body.append(a);
       a.addEventListener("click", (e) => { if (e.altKey || e.ctrlKey) e.preventDefault(); });
@@ -270,7 +285,7 @@ try {
   const altItems = altSaved;
   if (!check(!altCatch && altSaved.length === 1, "Alt+click leaves a listed type (.zip) to the browser (it saved it itself)", altSaved.join(", "))) {
     console.log("  -- diagnostics --");
-    console.log("  requests:", serverLog.filter((l) => l.includes("e2e-alt")));
+    console.log("  whole-file requests:", serverLog.filter((l) => l.startsWith("GET") && l.includes("range=-")));
     console.log("  hand-offs:", JSON.stringify(await ext.evaluate("__dm.recent.map(r => [r.url, r.reply.type])")));
     console.log("  browser downloads:", JSON.stringify(await ext.evaluate("chrome.downloads.search({}).then(l => l.map(d => [d.url, d.state, d.error, d.filename]))")));
   }
@@ -278,7 +293,7 @@ try {
 
   const plain = await ext.evaluate(`__dm.shouldCatch({ url: "http://127.0.0.1/files/x.dat", state: "in_progress" }, { enabled: true, disabledSites: [], catchExtensions: ["zip"] })`);
   check(plain === false, ".dat isn't caught normally");
-  const ctrlSeen = await modClick(`http://127.0.0.1:${SERVER_PORT}/files/e2e-ctrl.dat`, "ctrlKey: true");
+  const ctrlSeen = await modClick(`http://127.0.0.1:${FAST_PORT}/files/e2e-ctrl.dat`, "ctrlKey: true"); // fast: the browser finishes first
   check(ctrlSeen === "force", "content script reports Ctrl+click", String(ctrlSeen));
   const ctrlWin = await waitFor(async () => (await appTargets()).find((t) => t.type === "page" && t.title === "New download"), "a catch window after Ctrl+click", 15000).catch(() => null);
   check(!!ctrlWin, "Ctrl+click hands a type that isn't listed (.dat) to the app");
@@ -309,6 +324,9 @@ try {
     const mine = (await within(invoke("list_downloads"), 5000)).filter((d) => d.url.includes(`:${SERVER_PORT}/files/e2e-`));
     if (mine.length) await within(invoke("delete_downloads", { ids: mine.map((d) => d.id), deleteFiles: true }), 10000);
   } catch { /* app already gone */ }
+  for (const n of readdirSync(downloadsRoot)) {
+    if (n.startsWith("e2e-") && !rootAtStart.has(n)) rmSync(join(downloadsRoot, n), { force: true });
+  }
   appMain?.close();
   for (const c of children) {
     try { c.kill(); } catch { /* already gone */ }

@@ -7,3 +7,7 @@ dist/
 .env*
 !.env.example
 app/src-tauri/gen/
+
+# Playwright output
+app/test-results/
+app/playwright-report/

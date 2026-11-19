@@ -216,8 +216,10 @@ export function QueuesDialog({ api, downloads, initial, onClose }: { api: Api; d
 
             {tab === "files" && (
               <div role="tabpanel" className="flex min-h-0 flex-1 flex-col gap-2">
-                <div role="listbox" aria-label="Files in the queue" className="min-h-0 flex-1 overflow-y-auto rounded-md border border-border">
-                  {files.length === 0 && <p className="px-4 py-6 text-center text-muted">No files yet. Right-click downloads in the list and choose <em>Add to queue</em>.</p>}
+                {files.length === 0 && (
+                  <p className="flex-1 rounded-md border border-border px-4 py-6 text-center text-muted">No files yet. Right-click downloads in the list and choose <em>Add to queue</em>.</p>
+                )}
+                <div role="listbox" aria-label="Files in the queue" hidden={files.length === 0} className="min-h-0 flex-1 overflow-y-auto rounded-md border border-border">
                   {files.map((d, i) => (
                     <div key={d.id} role="option" aria-selected={pickedFile === d.id} onClick={() => setPickedFile(d.id)}
                       className={"grid h-row grid-cols-[24px_1fr_80px_120px] items-center gap-2 border-b border-border px-3 last:border-b-0 " + (pickedFile === d.id ? "bg-row-selected" : "hover:bg-row-hover")}>

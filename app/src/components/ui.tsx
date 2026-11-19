@@ -84,11 +84,12 @@ const fill: Record<Status, string> = {
   done: "bg-progress-done",
 };
 
-export function ProgressBar({ value, status, label, className }: { value: number | null; status: Status; label?: string; className?: string }) {
+export function ProgressBar({ value, status, label, name, className }: { value: number | null; status: Status; label?: string; name?: string; className?: string }) {
   const indeterminate = value == null && (status === "downloading" || status === "connecting");
   return (
     <div
       role="progressbar"
+      aria-label={name ?? "Progress"}
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={value == null ? undefined : Math.round(value)}

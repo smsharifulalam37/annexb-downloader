@@ -282,11 +282,12 @@ export function MainWindow() {
 
 function SideItem({ label, count, active, onClick, icon: Icon }: { label: string; count: number; active: boolean; onClick: () => void; icon?: ReturnType<typeof typeIcon> }) {
   return (
-    <button onClick={onClick} aria-current={active || undefined} aria-label={`${label}, ${count}`}
+    <button onClick={onClick} aria-current={active || undefined}
       className={"relative flex h-7 w-full items-center gap-2 px-4 text-left text-body hover:bg-row-hover " + (active ? "bg-row-selected font-semibold" : "")}>
       {active && <span className="absolute inset-y-1 left-0 w-0.5 rounded-full bg-accent" aria-hidden />}
       {Icon && <Icon className="size-icon shrink-0 text-muted" aria-hidden />}
       <span className="flex-1 truncate">{label}</span>
+      <span className="sr-only">, </span>
       <span className="num text-caption text-muted">{count}</span>
     </button>
   );
@@ -307,7 +308,7 @@ function Row({ d, live, category, selected, onClick, onDoubleClick, onContextMen
       </div>
       <div role="gridcell" className="num text-right text-muted">{bytes(d.sizeBytes)}</div>
       <div role="gridcell" className="flex items-center gap-2">
-        <ProgressBar value={pct} status={d.status} label={pct == null ? undefined : `${Math.round(pct)}%`} />
+        <ProgressBar value={pct} status={d.status} name={`Progress of ${d.fileName}`} label={pct == null ? undefined : `${Math.round(pct)}%`} />
         <span className="num w-9 shrink-0 text-right text-caption text-muted">{d.status === "done" ? "" : pct == null ? "" : `${Math.floor(pct)}%`}</span>
       </div>
       <div role="gridcell" className="min-w-0 truncate"><StatusLabel status={d.status} title={d.errorText ?? undefined} /></div>
