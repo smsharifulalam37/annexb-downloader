@@ -133,6 +133,7 @@ export function OptionsDialog({ api, onClose }: { api: Api; onClose: () => void 
               <Section title="When a download is caught">
                 <CheckRow label="Ask before downloading" hint="Shows the file name, folder and category first. Off: downloads start at once." checked={s.showCatchPrompt} onChange={(v) => set({ showCatchPrompt: v })} />
                 <CheckRow label="Offer links I copy" hint="Copying a link to a file (zip, exe, mp4…) offers to download it." checked={s.clipboardMonitor} onChange={(v) => set({ clipboardMonitor: v })} />
+                <CheckRow label="Open a progress window for each download" hint="Segments, speed and its own speed limit. You can always open one from the right-click menu." checked={s.showProgressWindow} onChange={(v) => set({ showProgressWindow: v })} />
                 <CheckRow label="Show a window when a download finishes" hint="Not for queues and batches." checked={s.showDoneDialog} onChange={(v) => set({ showDoneDialog: v })} />
               </Section>
               <Section title="Theme">

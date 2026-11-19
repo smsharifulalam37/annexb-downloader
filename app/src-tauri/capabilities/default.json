@@ -2,6 +2,6 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "App windows. All file and network access goes through our own commands, not plugin APIs. Pop-up windows may close themselves; the main window may open folder and program pickers.",
-  "windows": ["main", "catch-*", "done-*"],
+  "windows": ["main", "catch-*", "done-*", "progress-*"],
   "permissions": ["core:default", "core:window:allow-close", "dialog:allow-open"]
 }

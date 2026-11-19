@@ -161,6 +161,25 @@ pub fn register_native_host(data_dir: &Path) -> std::io::Result<bool> {
     Ok(true)
 }
 
+/// S04: one download's progress window. Shows the existing one if it's already open.
+pub fn open_progress_window(app: &AppHandle, id: i64) -> tauri::Result<()> {
+    let label = format!("progress-{id}");
+    if let Some(w) = app.get_webview_window(&label) {
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+        return Ok(());
+    }
+    WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
+        .title("Download progress")
+        .inner_size(520.0, 330.0)
+        .resizable(false)
+        .maximizable(false)
+        .center()
+        .focused(true)
+        .build()?;
+    Ok(())
+}
+
 /// S05: a small always-on-top window when a download finishes.
 pub fn open_done_window(app: &AppHandle, id: i64) -> tauri::Result<()> {
     let label = format!("done-{id}");

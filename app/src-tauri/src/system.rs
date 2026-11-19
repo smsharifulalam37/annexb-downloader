@@ -190,6 +190,11 @@ pub fn watch_clipboard(on_url: impl Fn(String) + Send + 'static) {
         .expect("clipboard thread");
 }
 
+/// The link on the clipboard right now, if it holds exactly one (for Add URL's prefill).
+pub fn clipboard_link() -> Option<String> {
+    clipboard_win::get_clipboard_string().ok().and_then(|t| single_url(&t))
+}
+
 /// The text is exactly one http(s) link (not a paragraph that happens to contain one).
 pub fn single_url(text: &str) -> Option<String> {
     let t = text.trim();

@@ -22,6 +22,8 @@ pub struct Settings {
     // ---- app behaviour (read by the app, stored here so there is one settings file)
     pub show_catch_prompt: bool,
     pub show_done_dialog: bool,
+    /// Open a progress window (S04) for each download you start yourself.
+    pub show_progress_window: bool,
     pub clipboard_monitor: bool,
     pub start_with_windows: bool,
     /// "system" | "light" | "dark"
@@ -40,6 +42,7 @@ impl Default for Settings {
             proxy: ProxySettings::default(),
             show_catch_prompt: true,
             show_done_dialog: true,
+            show_progress_window: false,
             clipboard_monitor: true,
             start_with_windows: false,
             theme: "system".into(),

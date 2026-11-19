@@ -2,8 +2,8 @@
 // the selected download, the S04 view for now), status bar.
 
 import {
-  ArrowDown, ArrowUp, CalendarClock, CirclePause, Download as DownloadIcon, ExternalLink, FolderOpen, Inbox, Info, Link, ListMinus,
-  ListOrdered, ListPlus, ListX, Pause, Play, Plus, Settings2, Trash2,
+  Activity, ArrowDown, ArrowUp, CalendarClock, CirclePause, Download as DownloadIcon, ExternalLink, FolderOpen, Inbox, Info, Link, ListMinus,
+  Check, ListOrdered, ListPlus, ListX, Pause, Play, Plus, Settings2, Trash2,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { bytes, eta, middle, percent, speed, when } from "../format";
@@ -23,8 +23,28 @@ const isActive = (s: Status) => s === "downloading" || s === "connecting";
 const canStart = (d: Download) => d.status !== "done" && !isActive(d.status);
 const canPause = (d: Download) => isActive(d.status) || d.status === "queued";
 
-// fits the default 1120 px window with the sidebar open (test X-A2b); the name takes the rest
-const COLS = "grid-cols-[minmax(160px,1fr)_80px_130px_112px_88px_76px_64px]";
+type ColKey = "name" | "size" | "progress" | "status" | "speed" | "eta" | "added";
+interface Col { key: ColKey; label: string; width: string; sort: SortKey | null; right?: boolean }
+// Widths fit the default 1120 px window with the sidebar open (test X-A2b); the name takes the rest.
+const COLUMNS: Col[] = [
+  { key: "name", label: "Name", width: "minmax(160px,1fr)", sort: "name" },
+  { key: "size", label: "Size", width: "80px", sort: "size", right: true },
+  { key: "progress", label: "Progress", width: "130px", sort: "progress" },
+  { key: "status", label: "Status", width: "112px", sort: "status" },
+  { key: "speed", label: "Speed", width: "88px", sort: null, right: true },
+  { key: "eta", label: "Time left", width: "76px", sort: null, right: true },
+  { key: "added", label: "Added", width: "64px", sort: "added", right: true },
+];
+const ROW_H = 32; // h-row
+const HEADER_H = 32; // h-8
+const OVERSCAN = 8;
+
+function loadHidden(): ColKey[] {
+  try { return JSON.parse(localStorage.getItem("dm.hiddenColumns") ?? "[]"); } catch { return []; }
+}
+function saveHidden(h: ColKey[]) {
+  try { localStorage.setItem("dm.hiddenColumns", JSON.stringify(h)); } catch { /* private mode: keep for this session */ }
+}
 
 export function MainWindow() {
   const { api, downloads, live, categories } = useDownloads();
@@ -42,6 +62,19 @@ export function MainWindow() {
   const [props, setProps] = useState<Download | null>(null);
   const [whenDone, setWhenDone] = useState<WhenDoneRequest | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const [hidden, setHidden] = useState<ColKey[]>(loadHidden);
+  const [headerMenu, setHeaderMenu] = useState<{ x: number; y: number } | null>(null);
+  const [view, setView] = useState({ top: 0, height: 600 });
+  const cols = COLUMNS.filter((c) => c.key === "name" || !hidden.includes(c.key));
+  const template = { gridTemplateColumns: cols.map((c) => c.width).join(" ") };
+  // keep the visible window in step with the list's size
+  useEffect(() => {
+    const el = listRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setView((v) => ({ ...v, height: el.clientHeight })));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   useEffect(() => { api?.defaultDir().then(setDefaultDir); }, [api, showOptions]);
   const reloadQueues = useCallback(() => api?.queues().then(setQueues), [api]);
@@ -147,7 +180,13 @@ export function MainWindow() {
       const d = visible[Math.max(0, Math.min(visible.length - 1, i))];
       setSelected(new Set([d.id]));
       setAnchor(d.id);
-      document.getElementById(`row-${d.id}`)?.scrollIntoView({ block: "nearest" });
+      const el = listRef.current;
+      const idx = visible.indexOf(d);
+      if (el && idx >= 0) {
+        const top = HEADER_H + idx * ROW_H;
+        if (top - HEADER_H < el.scrollTop) el.scrollTop = top - HEADER_H;
+        else if (top + ROW_H > el.scrollTop + el.clientHeight) el.scrollTop = top + ROW_H - el.clientHeight;
+      }
     };
     if (e.key === "ArrowDown") { e.preventDefault(); move(cur + 1); }
     else if (e.key === "ArrowUp") { e.preventDefault(); move(cur < 0 ? 0 : cur - 1); }
@@ -173,7 +212,7 @@ export function MainWindow() {
   const queuedCount = downloads.filter((d) => d.status === "queued").length;
 
   const header = (key: SortKey | null, label: string, right = false) => (
-    <div role="columnheader" aria-sort={key && sort.key === key ? (sort.asc ? "ascending" : "descending") : undefined}
+    <div key={label} role="columnheader" aria-sort={key && sort.key === key ? (sort.asc ? "ascending" : "descending") : undefined}
       className={"flex items-center " + (right ? "justify-end" : "")}>
       {key ? (
         <button className="flex items-center gap-1 rounded-sm px-1 -mx-1 hover:bg-row-hover"
@@ -228,17 +267,30 @@ export function MainWindow() {
 
         {/* list */}
         <div className="flex min-w-0 flex-1 flex-col">
-          <div role="grid" aria-label="Downloads" aria-multiselectable="true" ref={listRef} tabIndex={0} onKeyDown={listKey}
+          <div role="grid" aria-label="Downloads" aria-multiselectable="true" aria-rowcount={visible.length + 1} ref={listRef} tabIndex={0} onKeyDown={listKey}
+            onScroll={(e) => { const t = e.currentTarget.scrollTop; setView((v) => (Math.abs(v.top - t) < ROW_H / 2 ? v : { ...v, top: t })); }}
             className="min-h-0 flex-1 overflow-auto focus-visible:outline-none">
-            <div role="row" className={`sticky top-0 z-10 grid ${COLS} h-8 items-center gap-3 border-b border-border bg-bg px-4 text-caption text-muted`}>
-              {header("name", "Name")}{header("size", "Size", true)}{header("progress", "Progress")}{header("status", "Status")}
-              {header(null, "Speed", true)}{header(null, "Time left", true)}{header("added", "Added", true)}
+            <div role="row" aria-rowindex={1} style={template} title="Right-click to choose columns"
+              onContextMenu={(e) => { e.preventDefault(); setHeaderMenu({ x: e.clientX, y: e.clientY }); }}
+              className="sticky top-0 z-10 grid h-8 items-center gap-3 border-b border-border bg-bg px-4 text-caption text-muted">
+              {cols.map((c) => header(c.sort, c.label, c.right))}
             </div>
-            {visible.map((d) => (
-              <Row key={d.id} d={d} live={live[d.id]} category={catName(d.categoryId)} selected={selected.has(d.id)}
-                onClick={(e) => clickRow(e, d)} onDoubleClick={() => { setSelected(new Set([d.id])); act.open(); }}
-                onContextMenu={(e) => { e.preventDefault(); if (!selected.has(d.id)) { setSelected(new Set([d.id])); setAnchor(d.id); } setMenu({ x: e.clientX, y: e.clientY }); }} />
-            ))}
+            {(() => {
+              // Only the rows on screen (plus a few) are rendered: the list stays smooth with 10,000+.
+              const start = Math.max(0, Math.floor(view.top / ROW_H) - OVERSCAN);
+              const end = Math.min(visible.length, Math.ceil((view.top + view.height) / ROW_H) + OVERSCAN);
+              return (
+                <>
+                  {start > 0 && <div style={{ height: start * ROW_H }} aria-hidden />}
+                  {visible.slice(start, end).map((d, i) => (
+                    <Row key={d.id} d={d} index={start + i} cols={cols} template={template} live={live[d.id]} category={catName(d.categoryId)} selected={selected.has(d.id)}
+                      onClick={(e) => clickRow(e, d)} onDoubleClick={() => { setSelected(new Set([d.id])); act.open(); }}
+                      onContextMenu={(e) => { e.preventDefault(); if (!selected.has(d.id)) { setSelected(new Set([d.id])); setAnchor(d.id); } setMenu({ x: e.clientX, y: e.clientY }); }} />
+                  ))}
+                  {end < visible.length && <div style={{ height: (visible.length - end) * ROW_H }} aria-hidden />}
+                </>
+              );
+            })()}
             {!visible.length && <Empty filtered={filter.kind !== "all" && downloads.length > 0} onAdd={() => setAdding(true)} onShowAll={() => setFilter({ kind: "all" })} />}
           </div>
           {single && api && <DetailStrip d={single} live={live[single.id]} api={api} />}
@@ -258,6 +310,7 @@ export function MainWindow() {
           { label: single?.status === "done" ? "Open" : "Resume", icon: single?.status === "done" ? ExternalLink : Play, hint: "Enter", disabled: !single || (single.status !== "done" && !canStart(single)), run: act.open },
           { label: "Open folder", icon: FolderOpen, hint: "Ctrl+Enter", disabled: !single, run: act.folder },
           { label: "Copy link", icon: Link, disabled: !single, run: act.copyLink },
+          { label: "Show progress", icon: Activity, disabled: !single || single.status === "done", run: () => single && api?.showProgress(single.id) },
           null,
           { label: "Resume", icon: Play, hint: "Ctrl+R", disabled: !sel.some(canStart), run: act.start },
           { label: "Pause", icon: Pause, hint: "Ctrl+P", disabled: !sel.some(canPause), run: act.pause },
@@ -269,6 +322,12 @@ export function MainWindow() {
           { label: "Properties…", icon: Info, disabled: !single, run: () => single && setProps(single) },
           { label: "Delete", icon: Trash2, hint: "Del", danger: true, run: act.remove },
         ]} />
+      )}
+      {headerMenu && (
+        <ContextMenu x={headerMenu.x} y={headerMenu.y} onClose={() => setHeaderMenu(null)} items={COLUMNS.filter((c) => c.key !== "name").map((c) => ({
+          label: c.label, icon: Check, checked: !hidden.includes(c.key),
+          run: () => { const next = hidden.includes(c.key) ? hidden.filter((k) => k !== c.key) : [...hidden, c.key]; setHidden(next); saveHidden(next); },
+        }))} />
       )}
       {showQueues !== null && api && <QueuesDialog api={api} downloads={downloads} initial={typeof showQueues === "number" ? showQueues : filter.kind === "queue" ? filter.id : undefined} onClose={() => { setShowQueues(null); reloadQueues(); }} />}
       {showOptions && api && <OptionsDialog api={api} onClose={() => setShowOptions(false)} />}
@@ -294,28 +353,36 @@ function SideItem({ label, count, active, onClick, icon: Icon }: { label: string
   );
 }
 
-function Row({ d, live, category, selected, onClick, onDoubleClick, onContextMenu }: {
-  d: Download; live?: { speedBps: number; etaS: number | null }; category?: string; selected: boolean;
+function Row({ d, index, cols, template, live, category, selected, onClick, onDoubleClick, onContextMenu }: {
+  d: Download; index: number; cols: Col[]; template: { gridTemplateColumns: string };
+  live?: { speedBps: number; etaS: number | null }; category?: string; selected: boolean;
   onClick: (e: MouseEvent) => void; onDoubleClick: () => void; onContextMenu: (e: MouseEvent) => void;
 }) {
   const Icon = typeIcon(category);
   const pct = d.status === "done" ? 100 : percent(d.downloadedBytes, d.sizeBytes);
+  const cell = (k: ColKey) => {
+    switch (k) {
+      case "name": return (
+        <div key={k} role="gridcell" className="flex min-w-0 items-center gap-2" title={d.fileName}>
+          <Icon className="size-icon shrink-0 text-muted" aria-hidden />
+          <span className="truncate">{middle(d.fileName, 72)}</span>
+        </div>);
+      case "size": return <div key={k} role="gridcell" className="num text-right text-muted">{bytes(d.sizeBytes)}</div>;
+      case "progress": return (
+        <div key={k} role="gridcell" className="flex items-center gap-2">
+          <ProgressBar value={pct} status={d.status} name={`Progress of ${d.fileName}`} label={pct == null ? undefined : `${Math.round(pct)}%`} />
+          <span className="num w-9 shrink-0 text-right text-caption text-muted">{d.status === "done" ? "" : pct == null ? "" : `${Math.floor(pct)}%`}</span>
+        </div>);
+      case "status": return <div key={k} role="gridcell" className="min-w-0 truncate"><StatusLabel status={d.status} title={d.errorText ?? undefined} /></div>;
+      case "speed": return <div key={k} role="gridcell" className="num text-right">{isActive(d.status) ? speed(live?.speedBps) : ""}</div>;
+      case "eta": return <div key={k} role="gridcell" className="num text-right">{isActive(d.status) ? eta(live?.etaS) : ""}</div>;
+      case "added": return <div key={k} role="gridcell" className="num text-right text-muted">{when(d.addedAt)}</div>;
+    }
+  };
   return (
-    <div id={`row-${d.id}`} role="row" aria-selected={selected} onClick={onClick} onDoubleClick={onDoubleClick} onContextMenu={onContextMenu}
-      className={`grid ${COLS} h-row items-center gap-3 px-4 text-body select-none ` + (selected ? "bg-row-selected" : "hover:bg-row-hover")}>
-      <div role="gridcell" className="flex min-w-0 items-center gap-2" title={d.fileName}>
-        <Icon className="size-icon shrink-0 text-muted" aria-hidden />
-        <span className="truncate">{middle(d.fileName, 72)}</span>
-      </div>
-      <div role="gridcell" className="num text-right text-muted">{bytes(d.sizeBytes)}</div>
-      <div role="gridcell" className="flex items-center gap-2">
-        <ProgressBar value={pct} status={d.status} name={`Progress of ${d.fileName}`} label={pct == null ? undefined : `${Math.round(pct)}%`} />
-        <span className="num w-9 shrink-0 text-right text-caption text-muted">{d.status === "done" ? "" : pct == null ? "" : `${Math.floor(pct)}%`}</span>
-      </div>
-      <div role="gridcell" className="min-w-0 truncate"><StatusLabel status={d.status} title={d.errorText ?? undefined} /></div>
-      <div role="gridcell" className="num text-right">{isActive(d.status) ? speed(live?.speedBps) : ""}</div>
-      <div role="gridcell" className="num text-right">{isActive(d.status) ? eta(live?.etaS) : ""}</div>
-      <div role="gridcell" className="num text-right text-muted">{when(d.addedAt)}</div>
+    <div id={`row-${d.id}`} role="row" aria-rowindex={index + 2} aria-selected={selected} style={template} onClick={onClick} onDoubleClick={onDoubleClick} onContextMenu={onContextMenu}
+      className={"grid h-row items-center gap-3 px-4 text-body select-none " + (selected ? "bg-row-selected" : "hover:bg-row-hover")}>
+      {cols.map((c) => cell(c.key))}
     </div>
   );
 }
@@ -375,12 +442,12 @@ function Empty({ filtered, onAdd, onShowAll }: { filtered: boolean; onAdd: () =>
   );
 }
 
-type MenuItem = { label: string; icon: ReturnType<typeof typeIcon>; hint?: string; disabled?: boolean; danger?: boolean; run: () => void } | null;
+type MenuItem = { label: string; icon: ReturnType<typeof typeIcon>; hint?: string; disabled?: boolean; danger?: boolean; checked?: boolean; run: () => void } | null;
 
 function ContextMenu({ x, y, items, onClose }: { x: number; y: number; items: MenuItem[]; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    ref.current?.querySelector<HTMLElement>("[role=menuitem]:not([disabled])")?.focus();
+    ref.current?.querySelector<HTMLElement>("[role^=menuitem]:not([disabled])")?.focus();
     const close = () => onClose();
     window.addEventListener("blur", close);
     window.addEventListener("resize", close);
@@ -388,7 +455,7 @@ function ContextMenu({ x, y, items, onClose }: { x: number; y: number; items: Me
   }, [onClose]);
   const left = Math.min(x, window.innerWidth - 248), top = Math.min(y, window.innerHeight - items.length * 28 - 16);
   const onKey = (e: KeyboardEvent) => {
-    const all = [...(ref.current?.querySelectorAll<HTMLElement>("[role=menuitem]:not([disabled])") ?? [])];
+    const all = [...(ref.current?.querySelectorAll<HTMLElement>("[role^=menuitem]:not([disabled])") ?? [])];
     const i = all.indexOf(document.activeElement as HTMLElement);
     if (e.key === "Escape") onClose();
     if (e.key === "ArrowDown") { e.preventDefault(); all[(i + 1) % all.length]?.focus(); }
@@ -399,9 +466,9 @@ function ContextMenu({ x, y, items, onClose }: { x: number; y: number; items: Me
       <div ref={ref} role="menu" onKeyDown={onKey} onMouseDown={(e) => e.stopPropagation()} style={{ left, top }}
         className="absolute w-60 rounded-md border border-border bg-surface-raised py-1 shadow-flyout">
         {items.map((it, i) => it === null ? <div key={i} className="my-1 h-px bg-border" role="separator" /> : (
-          <button key={i} role="menuitem" disabled={it.disabled} onClick={() => { onClose(); it.run(); }}
+          <button key={i} role={it.checked === undefined ? "menuitem" : "menuitemcheckbox"} aria-checked={it.checked} disabled={it.disabled} onClick={() => { onClose(); it.run(); }}
             className={"flex h-7 w-full items-center gap-2 px-3 text-left text-body hover:bg-row-hover focus:bg-row-hover focus:outline-none disabled:opacity-40 " + (it.danger ? "text-danger" : "")}>
-            <it.icon className="size-icon shrink-0" aria-hidden />
+            <it.icon className={"size-icon shrink-0" + (it.checked === false ? " invisible" : "")} aria-hidden />
             <span className="flex-1">{it.label}</span>
             {it.hint && <span className="text-caption text-muted">{it.hint}</span>}
           </button>

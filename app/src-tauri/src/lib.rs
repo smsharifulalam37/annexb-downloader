@@ -242,6 +242,19 @@ async fn schedule_set(state: State<'_, AppState>, queue_id: i64, schedule: Optio
     state.engine.set_schedule(queue_id, schedule.as_ref())
 }
 
+/// S04: open (or bring forward) a download's progress window.
+#[tauri::command]
+async fn show_progress(app: AppHandle, id: i64) -> Res<()> {
+    browser::open_progress_window(&app, id).map_err(other)
+}
+
+/// Add URL's prefill: the link on the Windows clipboard, if there's exactly one. Read here
+/// rather than in the page, which would need focus and a permission prompt in WebView2.
+#[tauri::command]
+fn clipboard_link() -> Option<String> {
+    system::clipboard_link()
+}
+
 /// Called by the main window when the 60 s countdown after a queue finished runs out.
 #[tauri::command]
 async fn when_done_run(app: AppHandle, action: String, program: Option<String>) -> Res<()> {
@@ -374,6 +387,23 @@ fn forward_events(app: AppHandle, engine: Engine) {
             };
             let _ = app.emit("dm-event", &ev);
             match &ev {
+                Event::State { id, status: Status::Connecting, error: None } => {
+                    // a download starting: open its progress window if the user wants one
+                    // (not for queues and batches, which would open dozens)
+                    let s = engine.settings();
+                    if s.show_progress_window {
+                        let in_running_queue = engine.db().queue_of(*id).ok().flatten()
+                            .and_then(|q| engine.queues().ok()?.into_iter().find(|x| x.id == q))
+                            .is_some_and(|q| q.is_running);
+                        let batch = engine.download(*id).map(|d| d.source == "batch").unwrap_or(true);
+                        if !in_running_queue && !batch {
+                            let (app2, id2) = (app.clone(), *id);
+                            let _ = app.run_on_main_thread(move || { let _ = browser::open_progress_window(&app2, id2); });
+                        }
+                    }
+                    let busy = engine.downloads().map(|ds| ds.iter().any(|d| engine.is_running(d.id))).unwrap_or(false);
+                    app.state::<AppState>().keep_awake.set(busy);
+                }
                 Event::State { .. } => {
                     // keep the PC awake while anything downloads
                     let busy = engine.downloads().map(|ds| ds.iter().any(|d| engine.is_running(d.id))).unwrap_or(false);
@@ -530,6 +560,8 @@ pub fn run() {
             queue_stop,
             schedule_set,
             when_done_run,
+            clipboard_link,
+            show_progress,
             get_catch,
             probe_catch,
             accept_catch,

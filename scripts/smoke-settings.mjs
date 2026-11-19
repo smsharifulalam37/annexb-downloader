@@ -68,6 +68,18 @@ try {
   await invoke("queue_delete", { id: q.id });
   check(!(await invoke("queues_list")).some((x) => x.id === q.id), "queue deleted");
 
+  // Add URL's clipboard prefill, read by the app (no extension in the link, so the
+  // clipboard watcher doesn't offer it). The clipboard's text is put back afterwards.
+  const saved = ps("Get-Clipboard -Raw");
+  try {
+    ps("Set-Clipboard -Value 'https://example.test/releases/latest'");
+    check((await invoke("clipboard_link")) === "https://example.test/releases/latest", "the app reads a copied link for Add URL");
+    ps("Set-Clipboard -Value 'not a link, just words'");
+    check((await invoke("clipboard_link")) === null, "plain text isn't treated as a link");
+  } finally {
+    if (saved) ps(`Set-Clipboard -Value '${saved.replace(/'/g, "''").replace(/"/g, '`"')}'`);
+  }
+
   // put settings back
   const back = await invoke("settings_set", { settings: original });
   check(back.theme === original.theme && back.speedLimitOn === original.speedLimitOn, "original settings restored");

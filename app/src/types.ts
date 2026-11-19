@@ -129,6 +129,7 @@ export interface Settings {
   proxy: ProxySettings;
   showCatchPrompt: boolean;
   showDoneDialog: boolean;
+  showProgressWindow: boolean;
   clipboardMonitor: boolean;
   startWithWindows: boolean;
   theme: "system" | "light" | "dark";

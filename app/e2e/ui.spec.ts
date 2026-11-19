@@ -196,6 +196,75 @@ test("X-A1 pop-ups pass axe: catch window and download complete", async ({ page 
   await axe(page, "download complete");
 });
 
+test("S01 10,000 downloads: only the visible rows exist; End, sort and selection work", async ({ page }) => {
+  const t0 = Date.now();
+  await page.goto("/?many=10000");
+  const grid = page.getByRole("grid", { name: "Downloads" });
+  await expect(grid.getByRole("row", { name: /ubuntu/ })).toBeVisible();
+  expect(Date.now() - t0, "first paint with 10,005 rows").toBeLessThan(4000);
+  await expect(grid).toHaveAttribute("aria-rowcount", "10006"); // header + 10,005
+  expect(await grid.getByRole("row").count(), "rows in the page").toBeLessThan(80);
+  // keyboard to the very end
+  await grid.focus();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("End");
+  const last = grid.getByRole("row", { name: /bulk-file-09999\.zip/ });
+  await expect(last).toBeInViewport();
+  await expect(last).toHaveAttribute("aria-selected", "true");
+  await expect(last).toHaveAttribute("aria-rowindex", "10006");
+  // Home goes back; sorting by name re-orders all 10,005
+  await page.keyboard.press("Home");
+  await expect(grid.getByRole("row", { name: /ubuntu/ })).toBeInViewport();
+  await grid.getByRole("button", { name: "Name" }).click();
+  await expect(grid.getByRole("row").nth(1)).toContainText("a-very-long");
+  await axe(page, "main window with 10,000 rows");
+});
+
+test("S01 columns: hide and show from the header; remembered; Name always shown", async ({ page }) => {
+  await open(page);
+  const grid = page.getByRole("grid", { name: "Downloads" });
+  await grid.getByRole("columnheader", { name: "Speed" }).click({ button: "right" });
+  const menu = page.getByRole("menu");
+  await expect(menu.getByRole("menuitemcheckbox", { name: "Name" })).toHaveCount(0);
+  await expect(menu.getByRole("menuitemcheckbox", { name: "Speed" })).toHaveAttribute("aria-checked", "true");
+  await menu.getByRole("menuitemcheckbox", { name: "Speed" }).click();
+  await expect(grid.getByRole("columnheader", { name: "Speed" })).toHaveCount(0);
+  await expect(grid.getByRole("row", { name: /ubuntu/ }).getByRole("gridcell")).toHaveCount(6);
+  await page.reload();
+  await expect(grid.getByRole("columnheader", { name: "Size" })).toBeVisible();
+  await expect(grid.getByRole("columnheader", { name: "Speed" })).toHaveCount(0); // remembered
+  await grid.getByRole("columnheader", { name: "Size" }).click({ button: "right" });
+  await page.getByRole("menuitemcheckbox", { name: "Speed" }).click();
+  await expect(grid.getByRole("columnheader", { name: "Speed" })).toBeVisible();
+});
+
+test("S04 progress window: segments, live speed, pause and resume, passes axe", async ({ page }) => {
+  await page.goto("/?window=progress-1"); // the paused 5.7 GB Ubuntu download
+  await expect(page.getByRole("heading", { name: /ubuntu/ })).toBeVisible();
+  await expect(page.getByText("61%")).toBeVisible();
+  await expect(page.getByRole("img", { name: /segments/ })).toBeVisible();
+  await axe(page, "progress window (paused)");
+  await page.getByRole("button", { name: "Resume" }).click();
+  await expect(page.getByText("Downloading")).toBeVisible();
+  await expect(page.getByText(/MB\/s/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
+  await expect(page).toHaveTitle(/^\d+% ubuntu/);
+  await axe(page, "progress window (running)");
+  await page.getByRole("button", { name: "Pause" }).click();
+  await expect(page.getByText("Paused")).toBeVisible();
+  await page.getByRole("switch", { name: /Limit this download/ }).check();
+  await expect(page.getByLabel("Speed limit for this download")).toBeEnabled();
+});
+
+test("S04 Show progress in the right-click menu", async ({ page }) => {
+  await open(page);
+  await page.getByRole("row", { name: /annual-report/ }).click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: "Show progress" })).toBeDisabled(); // already done
+  await page.keyboard.press("Escape");
+  await page.getByRole("row", { name: /ubuntu/ }).click({ button: "right" });
+  await expect(page.getByRole("menuitem", { name: "Show progress" })).toBeEnabled();
+});
+
 test("X-A2b default window (1120x680): every list column fits", async ({ page }) => {
   // the real window is 1120 wide including its frame; the page gets a little less
   await page.setViewportSize({ width: 1104, height: 641 });

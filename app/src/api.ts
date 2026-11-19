@@ -52,6 +52,10 @@ export interface Api {
   setSchedule(queueId: number, s: Schedule | null): Promise<Queue>;
   whenDoneRun(action: string, program: string | null): Promise<void>;
   pickFolder(start?: string): Promise<string | null>;
+  /** The link on the clipboard, if it holds exactly one. */
+  clipboardLink(): Promise<string | null>;
+  /** Open (or bring forward) a download's progress window (S04). */
+  showProgress(id: number): Promise<void>;
   pickProgram(): Promise<string | null>;
   onSettings(cb: (s: Settings) => void): Promise<() => void>;
   onWhenDone(cb: (r: WhenDoneRequest) => void): Promise<() => void>;
@@ -112,6 +116,8 @@ async function tauriApi(): Promise<Api> {
     stopQueue: (id) => invoke("queue_stop", { id }),
     setSchedule: (queueId, schedule) => invoke("schedule_set", { queueId, schedule }),
     whenDoneRun: (action, program) => invoke("when_done_run", { action, program }),
+    clipboardLink: () => invoke("clipboard_link"),
+    showProgress: (id) => invoke("show_progress", { id }),
     pickFolder: (start) => pick({ directory: true, defaultPath: start || undefined }),
     pickProgram: () => pick({ filters: [{ name: "Programs", extensions: ["exe", "bat", "cmd"] }] }),
     onSettings: async (cb) => listen<Settings>("settings-changed", (e) => cb(e.payload)),
@@ -147,6 +153,9 @@ function fakeApi(): Api {
     base({ fileName: "podcast-episode-212.mp3", categoryId: 4, sizeBytes: null, resumable: false, status: "queued", addedAt: now - 9000e3 }),
     base({ fileName: "setup-x64.msi", categoryId: 6, sizeBytes: 96 * MB, downloadedBytes: 96 * MB, status: "done", addedAt: now - 86400e3, finishedAt: now - 86000e3 }),
   ];
+  // ?many=10000 adds that many finished downloads, to try the list at scale
+  const many = Number(new URLSearchParams(location.search).get("many") || 0);
+  for (let i = 0; i < many; i++) list.push(base({ fileName: `bulk-file-${String(i).padStart(5, "0")}.zip`, categoryId: 2, sizeBytes: (i % 900 + 1) * MB, downloadedBytes: (i % 900 + 1) * MB, status: "done", addedAt: now - 1e8 - i * 1000 }));
   const find = (id: number) => list.find((d) => d.id === id)!;
 
   const run = (id: number) => {
@@ -201,7 +210,7 @@ function fakeApi(): Api {
   let settings: Settings = {
     maxConnections: 8, speedLimitKbps: null, speedLimitOn: false, serverLimits: [], defaultDir: null, retryCount: 3,
     proxy: { mode: "system", address: null, username: null, bypass: ["localhost", "127.0.0.1"] },
-    showCatchPrompt: true, showDoneDialog: true, clipboardMonitor: true, startWithWindows: false, theme: "system",
+    showCatchPrompt: true, showDoneDialog: true, showProgressWindow: false, clipboardMonitor: true, startWithWindows: false, theme: "system",
   };
   const settingsListeners = new Set<(s: Settings) => void>();
   let logins: SiteLogin[] = [{ id: 1, urlPattern: "files.example.com", username: "me", credentialKey: "site:files.example.com" }];
@@ -246,7 +255,7 @@ function fakeApi(): Api {
     async openFolder() {},
     async onEvent(cb) { listeners.add(cb); return () => listeners.delete(cb); },
     async onUiCommand() { return () => {}; },
-    // Preview pop-ups in the browser with ?window=catch-1 or ?window=done-2
+    // Preview pop-ups in the browser with ?window=catch-1, ?window=done-2 or ?window=progress-1
     windowLabel: () => new URLSearchParams(location.search).get("window") ?? "main",
     async closeWindow() { document.body.innerHTML = "<p style=\"padding:24px\">(window closed)</p>"; },
     async getCatch() { return { url: "https://cdn.example.com/releases/tool-setup-x64.exe?sig=abc", fileName: "tool-setup-x64.exe", size: 84 * MB, mime: "application/octet-stream", tabUrl: "https://example.com/download", source: new URLSearchParams(location.search).get("source") ?? "browser" }; },
@@ -311,6 +320,11 @@ function fakeApi(): Api {
       return copy(q(queueId));
     },
     async whenDoneRun() {},
+    async showProgress() {},
+    async clipboardLink() {
+      const t = (await navigator.clipboard?.readText?.().catch(() => "")) ?? "";
+      return /^https?:\/\/\S+$/i.test(t.trim()) ? t.trim() : null;
+    },
     async pickFolder() { return "C:\\Users\\you\\Downloads\\Picked"; },
     async pickProgram() { return "C:\\Tools\\after-downloads.bat"; },
     async onSettings(cb) { settingsListeners.add(cb); return () => settingsListeners.delete(cb); },

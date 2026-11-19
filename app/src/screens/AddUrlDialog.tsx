@@ -24,10 +24,10 @@ export function AddUrlDialog({ api, categories, defaultDir, onClose }: { api: Ap
   const [categoryId, setCategoryId] = useState<number | undefined>();
   const [saving, setSaving] = useState<"now" | "later" | null>(null);
 
-  // Prefill from the clipboard if it holds a link (the browser may refuse; that's fine).
+  // Prefill from the clipboard if it holds a link (read by the app, not the page).
   useEffect(() => {
-    navigator.clipboard?.readText?.().then((t) => looksLikeUrl(t) && setUrl((u) => u || t.trim())).catch(() => {});
-  }, []);
+    api.clipboardLink().then((t) => t && looksLikeUrl(t) && setUrl((u) => u || t)).catch(() => {});
+  }, [api]);
 
   // Probe 400 ms after typing stops.
   useEffect(() => {

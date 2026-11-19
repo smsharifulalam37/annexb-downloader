@@ -308,6 +308,32 @@ try {
   check(ctrlLeft.length === 0, "the browser didn't keep its own copy of the Ctrl+click download", ctrlLeft.join(", "));
   for (const n of ctrlLeft) rmSync(join(dlRoot, n), { force: true });
 
+  // 13. S04 progress window in the real app. A 4 MB/s cap keeps it running long enough to see.
+  const before13 = await invoke("settings_get");
+  await invoke("settings_set", { settings: { ...before13, speedLimitKbps: 4096, speedLimitOn: true } });
+  const pageTargets = async () => (await appTargets()).filter((t) => t.type === "page" && t.id !== mainTarget.id);
+  const queuedItem = (await invoke("list_downloads")).find((d) => /e2e-sample-1/.test(d.url));
+  await invoke("show_progress", { id: queuedItem.id });
+  const progT = await waitFor(async () => (await pageTargets()).find((t) => /e2e-sample/.test(t.title)), "the progress window", 10000).catch(() => null);
+  check(!!progT, "Show progress opens a window for that download", progT?.title);
+  if (progT) {
+    const pw = await cdp(progT.webSocketDebuggerUrl);
+    await waitFor(() => pw.evaluate(`!![...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Resume")`), "its Resume button");
+    await pw.evaluate(`[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Resume").click()`);
+    const liveText = await waitFor(() => pw.evaluate(`/MB\\/s/.test(document.body.innerText) && document.querySelectorAll("[role=img] > div").length > 1 ? document.body.innerText : null`), "live speed and segments", 15000).catch(() => null);
+    check(!!liveText, "it shows live speed and the segments");
+    const closed = await waitFor(async () => !(await appTargets()).some((t) => t.id === progT.id), "the window to close when done", 30000).then(() => true).catch(() => false);
+    check(closed, "it closes itself when the file is done");
+    pw.close();
+  }
+  // automatic: one window per download you start yourself
+  await invoke("settings_set", { settings: { ...before13, speedLimitKbps: 4096, speedLimitOn: true, showProgressWindow: true, showDoneDialog: false } });
+  const auto = await invoke("add_download", { req: { url: `http://127.0.0.1:${SERVER_PORT}/files/e2e-auto.zip`, fileName: "e2e-auto.zip", start: true } });
+  const autoT = await waitFor(async () => (await pageTargets()).find((t) => /e2e-auto/.test(t.title)), "an automatic progress window", 10000).catch(() => null);
+  check(!!autoT, "with the option on, a started download opens its own window");
+  await waitFor(async () => (await invoke("get_download", { id: auto.id })).download.status === "done", "the automatic one to finish", 30000).catch(() => {});
+  await invoke("settings_set", { settings: before13 });
+
   // clean up what the test added
   const mine = (await invoke("list_downloads")).filter((d) => d.url.includes(`:${SERVER_PORT}/files/e2e-`));
   await invoke("delete_downloads", { ids: mine.map((d) => d.id), deleteFiles: true });

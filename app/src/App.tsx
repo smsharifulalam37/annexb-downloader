@@ -4,6 +4,7 @@ import { CatchWindow } from "./screens/CatchWindow";
 import { DesignPage } from "./screens/DesignPage";
 import { DoneWindow } from "./screens/DoneWindow";
 import { MainWindow } from "./screens/MainWindow";
+import { ProgressWindow } from "./screens/ProgressWindow";
 import type { Settings } from "./types";
 
 function applyTheme(theme: Settings["theme"]) {
@@ -30,9 +31,10 @@ export default function App() {
     };
   }, []);
   if (!api) return null;
-  // Pop-ups are separate Tauri windows: "catch-<id>" (S03) and "done-<id>" (S05).
+  // Pop-ups are separate Tauri windows: "catch-<id>" (S03), "progress-<id>" (S04), "done-<id>" (S05).
   const label = api.windowLabel();
   if (label.startsWith("catch-")) return <CatchWindow api={api} cid={Number(label.slice(6))} />;
   if (label.startsWith("done-")) return <DoneWindow api={api} id={Number(label.slice(5))} />;
+  if (label.startsWith("progress-")) return <ProgressWindow api={api} id={Number(label.slice(9))} />;
   return route === "#/design" ? <DesignPage /> : <MainWindow />;
 }
