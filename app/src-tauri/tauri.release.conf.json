@@ -1,0 +1,16 @@
+{
+  "build": {
+    "beforeBuildCommand": "npm run build && cargo build --release -p dm-ipc --bin dm-host"
+  },
+  "bundle": {
+    "resources": {
+      "../../target/release/dm-host.exe": "dm-host.exe"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerHooks": "installer-hooks.nsh"
+      }
+    }
+  }
+}

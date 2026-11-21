@@ -25,6 +25,20 @@ for (const colorScheme of ["light", "dark"] as const) {
   }
 }
 
+for (const doc of ["privacy", "terms", "support"]) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`website ${doc} ${colorScheme}: axe clean at phone width, marked as a draft`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme });
+      await page.setViewportSize({ width: 375, height: 812 });
+      await page.goto(new URL(`../../website/${doc}.html`, import.meta.url).href);
+      await expect(page.locator(".draft")).toBeVisible(); // remove with the placeholders at release
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+      const a11y = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+      expect(a11y.violations.map((v) => `${v.id}: ${v.nodes[0]?.target}`)).toEqual([]);
+    });
+  }
+}
+
 test("website: says it isn't released, no fake proof, no competitor named", async ({ page }) => {
   await page.goto(url);
   await page.getByRole("link", { name: "Get Annexb Downloader" }).click();
