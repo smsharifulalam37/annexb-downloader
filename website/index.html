@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Annexb Downloader: big downloads that finish</title>
+  <meta name="description" content="Fast, resumable downloads for Windows. Free to use, with one small payment if you ever want more.">
+  <link rel="icon" type="image/png" href="assets/icon-32.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<!-- Put a real sign-up link in data-waitlist and the page offers it. Empty = "not released yet". -->
+<body data-waitlist="">
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="top">
+    <a class="brand" href="#main"><img src="assets/icon-32.png" alt="" width="24" height="24">Annexb Downloader</a>
+    <nav aria-label="Page">
+      <a href="#how">How it works</a>
+      <a href="#pricing">Pricing</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <h1>Big downloads that finish.</h1>
+      <p class="lede">Fast, resumable downloads for Windows. Free to use, and one small payment if you ever want more.</p>
+      <a class="button" href="#get">Get Annexb Downloader</a>
+      <figure>
+        <img src="assets/main.png" width="1280" height="800" alt="The Annexb Downloader window: a list of downloads with categories on the left, and one file downloading over several connections.">
+        <figcaption>The real interface, with sample downloads.</figcaption>
+      </figure>
+    </section>
+
+    <section class="band">
+      <h2>Two things that shouldn't happen</h2>
+      <div class="two">
+        <div><h3>A huge file fails near the end</h3><p>Hours of waiting, a dropped connection, and you're back at zero. Your progress should be safer than that.</p></div>
+        <div><h3>Something you paid for stops working</h3><p>A licence should not expire, get blocked or need your ID. If you paid once, it should stay paid.</p></div>
+      </div>
+    </section>
+
+    <section id="how">
+      <h2>How it works</h2>
+      <ol class="steps">
+        <li><h3>Click a download</h3><p>The browser extension hands it over. Or paste a link.</p></li>
+        <li><h3>It splits the work</h3><p>Several connections fetch different parts of the file at once.</p></li>
+        <li><h3>Stop whenever you like</h3><p>Pause, close the app or lose the connection. It picks up where it left off.</p></li>
+      </ol>
+    </section>
+
+    <section class="band">
+      <h2>Built to keep your progress</h2>
+      <ul class="features">
+        <li><h3>Survives crashes</h3><p>Progress is saved every couple of seconds. We force-quit a 2 GB download partway, resumed it, and got an identical file.</p></li>
+        <li><h3>Retries by itself</h3><p>When a connection drops, it tries again. A missing file gets a clear message instead.</p></li>
+        <li><h3>Pay once</h3><p>The paid version is a single payment. No subscription, no renewal.</p></li>
+        <li><h3>No nagging</h3><p>No ads, no trial clock and no upsell in the free version.</p></li>
+        <li><h3>No joining step</h3><p>Each part is written straight into place, so there's no slow merge at the end.</p></li>
+        <li><h3>Stays out of your settings</h3><p>It doesn't change your Windows network settings. No account, no tracking.</p></li>
+        <li><h3>Works with your browser</h3><p>Chrome and Edge. Hold Ctrl to always send a link, Alt to keep it in the browser.</p></li>
+        <li><h3>Queues and schedules</h3><p>Run a list overnight, a few files at a time, with speed limits when you need them.</p></li>
+      </ul>
+    </section>
+
+    <section id="pricing">
+      <h2>Pricing</h2>
+      <p class="note">Planned prices for the first release.</p>
+      <div class="plans">
+        <article>
+          <h3>Everyday</h3>
+          <p class="price">Free</p>
+          <p>For anyone downloading files.</p>
+          <ul><li>Multi-connection downloads</li><li>Crash-safe resume</li><li>Browser capture</li><li>Categories and speed limits</li><li>No ads, no trial clock</li></ul>
+        </article>
+        <article class="keeper">
+          <h3>Keeper</h3>
+          <p class="price">1,490 BDT <span>or US$12, once</span></p>
+          <p>For people who manage a lot of downloads.</p>
+          <ul><li>Everything in Everyday</li><li>Queues and scheduler</li><li>Site logins and manual proxy</li><li>Per-server limits</li><li>Up to 3 of your PCs</li></ul>
+        </article>
+      </div>
+    </section>
+
+    <section id="faq" class="band">
+      <h2>Questions</h2>
+      <details><summary>Can I download it now?</summary><p>Not yet. The app works, and the installer and licence are being finished.</p></details>
+      <details><summary>What does it run on?</summary><p>Windows, with extensions for Chrome and Edge. It has been tested on Windows 10. Firefox and Mac are not ready yet.</p></details>
+      <details><summary>Does it download streaming video?</summary><p>No. It downloads direct file links. It doesn't rip streams or get around copy protection.</p></details>
+      <details><summary>What if my laptop goes to sleep?</summary><p>The app keeps the PC awake while downloading. Better handling for a closed lid is still being built.</p></details>
+      <details><summary>What will the licence be like?</summary><p>The plan: it never expires, works offline, never asks for ID, moves to a new PC without contacting support, and comes with a 14-day refund.</p></details>
+      <details><summary>Can I bring my list from another download manager?</summary><p>Not yet. Unfinished downloads would need to start again here.</p></details>
+      <details><summary>What does the app know about me?</summary><p>Your download list stays on your PC. There's no account and no analytics. When the extension hands over a download, it passes that site's cookies to the app on your PC so the download can sign in. They stay in memory and are never saved. Saved site passwords go in Windows Credential Manager.</p></details>
+    </section>
+
+    <section id="get" class="final">
+      <h2>Not released yet</h2>
+      <p id="get-text">The first version is being finished. Check back here for the Windows download.</p>
+      <a class="button" id="waitlist" href="#" hidden>Tell me when it's ready</a>
+    </section>
+  </main>
+
+  <footer><span>Annexb Downloader</span><span>Pay once. Keep every byte.</span></footer>
+  <script src="site.js"></script>
+</body>
+</html>

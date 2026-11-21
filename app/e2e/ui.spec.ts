@@ -27,6 +27,7 @@ async function axe(page: Page, what: string) {
 async function open(page: Page) {
   await page.goto("/");
   await expect(page.getByRole("grid", { name: "Downloads" })).toBeVisible();
+  await expect(rows(page).nth(1)).toBeVisible(); // the list has loaded, not just its header
 }
 
 const rows = (page: Page) => page.getByRole("grid", { name: "Downloads" }).getByRole("row");
