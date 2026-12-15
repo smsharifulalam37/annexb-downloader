@@ -116,7 +116,7 @@ pub fn show_main(app: &AppHandle) {
 
 // ---------------------------------------------------------------- registration
 
-/// Point Chrome and Edge at dm-host.exe (next to this exe), for this Windows user only.
+/// Point Chrome, Edge, Chromium, Brave and Vivaldi at dm-host.exe (next to this exe), for this Windows user only.
 /// Runs at every start, so moving the app folder fixes itself. Returns false when there is
 /// no dm-host.exe next to the app (e.g. `tauri dev`).
 #[cfg(windows)]
@@ -141,7 +141,7 @@ pub fn register_native_host(data_dir: &Path) -> std::io::Result<bool> {
     std::fs::write(&manifest_path, serde_json::to_vec_pretty(&manifest)?)?;
 
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
-    for browser in [r"Software\Google\Chrome", r"Software\Microsoft\Edge", r"Software\Chromium", r"Software\BraveSoftware\Brave-Browser"] {
+    for browser in [r"Software\Google\Chrome", r"Software\Microsoft\Edge", r"Software\Chromium", r"Software\BraveSoftware\Brave-Browser", r"Software\Vivaldi"] {
         let (key, _) = hkcu.create_subkey(format!(r"{browser}\NativeMessagingHosts\{}", dm_ipc::HOST_NAME))?;
         key.set_value("", &manifest_path.to_string_lossy().as_ref())?;
     }
