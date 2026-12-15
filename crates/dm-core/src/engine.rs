@@ -492,7 +492,12 @@ impl Engine {
         let url = req.url.trim().to_string();
         url::Url::parse(&url).map_err(|e| Error::Other(format!("not a valid link: {e}")))?;
         let p = self.probe(&url, &req.headers).await?;
-        let file_name = req.file_name.as_deref().map(names::sanitize).unwrap_or(p.file_name.clone());
+        // The browser often hands over a download before it knows the file's name, or names it
+        // after the link (`export`, `report.php`): add the extension the server's type implies.
+        let file_name = match req.file_name.as_deref() {
+            Some(n) => names::sanitize(&names::with_mime_ext(n, p.mime.as_deref())),
+            None => p.file_name.clone(),
+        };
         let db = &self.inner.db;
         let category = match req.category_id {
             Some(cid) => db.categories()?.into_iter().find(|c| c.id == cid),
@@ -821,6 +826,11 @@ async fn run(inner: &Arc<Inner>, id: i64, cancel: &CancellationToken) -> Result<
         }
     }
     db.update_probe(id, &p.final_url, p.size, p.resumable, p.etag.as_deref(), p.last_modified.as_deref(), p.mime.as_deref())?;
+    if names::html_instead_of_file(&d.file_name, p.mime.as_deref()) {
+        return Err(Error::Other(
+            "the server sent a web page instead of the file (the link may have expired or need you to sign in): open it in the browser and download it again".into(),
+        ));
+    }
 
     let save_dir = PathBuf::from(&d.save_dir);
     std::fs::create_dir_all(&save_dir)?;

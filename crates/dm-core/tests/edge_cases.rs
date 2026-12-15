@@ -221,3 +221,40 @@ async fn delete_while_downloading() {
     assert!(e.download(d.id).is_err(), "row gone");
     assert!(!Path::new(&part).exists(), ".part removed");
 }
+
+/// A link with no extension (`/files/export`) that serves an Excel file is saved as `.xlsx`,
+/// so Windows can open it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn extension_from_content_type() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = make_file(tmp.path(), "a.bin", 64 * 1024, 11);
+    let opts = ServerOpts {
+        content_disposition: Some("attachment".into()),
+        content_type: Some("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet".into()),
+        ..Default::default()
+    };
+    let (url, _) = server(src.clone(), opts).await;
+    let url = url.replace("/files/test.bin", "/files/export");
+    let e = engine(tmp.path(), 4);
+    let d = e.add(AddRequest { url, start: true, ..Default::default() }).await.unwrap();
+    assert_eq!(d.file_name, "export.xlsx");
+    let d = finish(&e, d.id).await;
+    assert_eq!(d.status, Status::Done, "{:?}", d.error_text);
+    assert_eq!(sha(&tmp.path().join("out/Documents/export.xlsx")), sha(&src));
+}
+
+/// The browser named it `report.pdf` but the server answers with a web page (expired link,
+/// sign-in page): fail with a clear message instead of saving a PDF that won't open.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn web_page_instead_of_document_fails() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = make_file(tmp.path(), "a.bin", 1024, 12);
+    let (url, _) = server(src, ServerOpts::default()).await;
+    let url = url.replace("/files/test.bin", "/page.html");
+    let e = engine(tmp.path(), 4);
+    let d = e.add(AddRequest { url, file_name: Some("report.pdf".into()), start: true, ..Default::default() }).await.unwrap();
+    let d = finish(&e, d.id).await;
+    assert_eq!(d.status, Status::Error);
+    assert!(d.error_text.unwrap_or_default().contains("web page"));
+    assert!(!tmp.path().join("out/Documents/report.pdf").exists());
+}

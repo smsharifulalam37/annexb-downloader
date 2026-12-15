@@ -67,6 +67,59 @@ pub fn sanitize(name: &str) -> String {
     s
 }
 
+/// Extensions that name a web page or the script that served it, not the file itself.
+const WEB_EXTS: [&str; 9] = ["php", "asp", "aspx", "jsp", "cgi", "pl", "do", "htm", "html"];
+
+fn essence(mime: &str) -> String {
+    mime.split(';').next().unwrap_or("").trim().to_ascii_lowercase()
+}
+
+/// The usual extension for a Content-Type, for the document types people download most.
+pub fn ext_for_mime(mime: &str) -> Option<&'static str> {
+    Some(match essence(mime).as_str() {
+        "application/pdf" => "pdf",
+        "application/vnd.ms-excel" => "xls",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" => "xlsx",
+        "application/vnd.ms-excel.sheet.macroenabled.12" => "xlsm",
+        "application/msword" => "doc",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document" => "docx",
+        "application/vnd.ms-powerpoint" => "ppt",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation" => "pptx",
+        "application/vnd.oasis.opendocument.spreadsheet" => "ods",
+        "application/vnd.oasis.opendocument.text" => "odt",
+        "application/rtf" => "rtf",
+        "text/csv" => "csv",
+        "application/epub+zip" => "epub",
+        "application/zip" | "application/x-zip-compressed" => "zip",
+        _ => return None,
+    })
+}
+
+/// Give `name` the right extension when the server said what the file is but the name
+/// doesn't: `export` or `report.php` served as a PDF becomes `export.pdf` / `report.pdf`.
+pub fn with_mime_ext(name: &str, mime: Option<&str>) -> String {
+    let Some(ext) = mime.and_then(ext_for_mime) else { return name.to_string() };
+    let (stem, cur) = split_ext(name);
+    let cur = cur.trim_start_matches('.').to_ascii_lowercase();
+    if cur.is_empty() {
+        format!("{name}.{ext}")
+    } else if WEB_EXTS.contains(&cur.as_str()) {
+        format!("{stem}.{ext}")
+    } else {
+        name.to_string()
+    }
+}
+
+/// The server sent a web page where a document (`.pdf`, `.xlsx`...) was expected: usually a
+/// login or error page because the link expired or needs the browser's session. Saving it
+/// under the document's name would leave a file that won't open.
+pub fn html_instead_of_file(name: &str, mime: Option<&str>) -> bool {
+    let html = mime.map(essence).is_some_and(|m| m == "text/html" || m == "application/xhtml+xml");
+    let (_, ext) = split_ext(name);
+    let ext = ext.trim_start_matches('.').to_ascii_lowercase();
+    html && !ext.is_empty() && !WEB_EXTS.contains(&ext.as_str()) && !matches!(ext.as_str(), "txt" | "xml" | "mht" | "mhtml")
+}
+
 fn split_ext(name: &str) -> (&str, &str) {
     match name.rfind('.') {
         Some(i) if i > 0 && name.len() - i <= 10 => (&name[..i], &name[i..]),
@@ -124,6 +177,29 @@ mod tests {
     fn url_names() {
         assert_eq!(from_url("https://x.com/a/b/file%20one.iso?x=1").unwrap(), "file one.iso");
         assert!(from_url("https://x.com/").is_none());
+    }
+
+    #[test]
+    fn mime_extensions() {
+        let xlsx = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+        assert_eq!(with_mime_ext("export", Some(xlsx)), "export.xlsx");
+        assert_eq!(with_mime_ext("report.php", Some("application/pdf")), "report.pdf");
+        assert_eq!(with_mime_ext("data", Some("application/vnd.ms-excel; charset=binary")), "data.xls");
+        assert_eq!(with_mime_ext("a.PDF", Some("application/pdf")), "a.PDF");
+        // a real extension is never overridden, even if the server's type disagrees
+        assert_eq!(with_mime_ext("a.zip", Some("application/pdf")), "a.zip");
+        assert_eq!(with_mime_ext("export", Some("application/octet-stream")), "export");
+        assert_eq!(with_mime_ext("export", None), "export");
+    }
+
+    #[test]
+    fn html_detection() {
+        assert!(html_instead_of_file("r.xlsx", Some("text/html; charset=utf-8")));
+        assert!(html_instead_of_file("r.pdf", Some("TEXT/HTML")));
+        assert!(!html_instead_of_file("r.pdf", Some("application/pdf")));
+        assert!(!html_instead_of_file("page.html", Some("text/html")));
+        assert!(!html_instead_of_file("export", Some("text/html")));
+        assert!(!html_instead_of_file("r.pdf", None));
     }
 
     #[test]

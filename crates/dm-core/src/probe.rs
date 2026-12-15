@@ -69,12 +69,13 @@ pub async fn probe(client: &Client, url: &str, h: &RequestHeaders) -> Result<Pro
         .or_else(|| names::from_url(url))
         .unwrap_or_else(|| "download".into());
 
+    let mime = hval(&hs, header::CONTENT_TYPE);
     Ok(ProbeResult {
         final_url,
-        file_name: names::sanitize(&file_name),
+        file_name: names::sanitize(&names::with_mime_ext(&file_name, mime.as_deref())),
         size,
         resumable,
-        mime: hval(&hs, header::CONTENT_TYPE),
+        mime,
         etag: hval(&hs, header::ETAG),
         last_modified: hval(&hs, header::LAST_MODIFIED),
     })

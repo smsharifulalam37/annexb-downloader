@@ -22,11 +22,13 @@ pub struct ServerOpts {
     pub require_auth: Option<String>,
     /// Send this Content-Disposition value instead of `attachment; filename="<file_name>"`.
     pub content_disposition: Option<String>,
+    /// Send this Content-Type instead of `application/octet-stream`.
+    pub content_type: Option<String>,
 }
 
 impl Default for ServerOpts {
     fn default() -> Self {
-        ServerOpts { ranges: true, rate_per_conn: None, etag: "\"v1\"".into(), file_name: "test.bin".into(), log: false, require_auth: None, content_disposition: None }
+        ServerOpts { ranges: true, rate_per_conn: None, etag: "\"v1\"".into(), file_name: "test.bin".into(), log: false, require_auth: None, content_disposition: None, content_type: None }
     }
 }
 
@@ -156,8 +158,9 @@ Connection: close
     };
     let len = if size == 0 { 0 } else { end - start + 1 };
     let mut headers = format!(
-        "HTTP/1.1 {status}\r\nContent-Length: {len}\r\nContent-Type: application/octet-stream\r\n\
+        "HTTP/1.1 {status}\r\nContent-Length: {len}\r\nContent-Type: {}\r\n\
          Content-Disposition: {}\r\nETag: {}\r\nConnection: close\r\n",
+        opts.content_type.as_deref().unwrap_or("application/octet-stream"),
         opts.content_disposition.clone().unwrap_or_else(|| format!("attachment; filename=\"{}\"", opts.file_name)),
         opts.etag
     );
